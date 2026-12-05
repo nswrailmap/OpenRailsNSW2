@@ -1,0 +1,36 @@
+# OpenRailsNSW
+
+> An independent live Sydney rail tracking project.
+
+## About
+
+OpenRailsNSW displays live train positions across the Sydney rail network using Transport for NSW GTFS Realtime data.
+
+## Technology
+
+- Python and Flask: backend
+- JavaScript: frontend logic
+- HTML and CSS: interface
+- Leaflet: interactive map
+- OpenStreetMap: map tiles
+- Transport for NSW: live vehicle data
+
+## Documentation
+
+- [README](README.md)
+- [API documentation](API.md)
+- [Contribution guidelines](CONTRIBUTING.md)
+
+## API
+
+- `/api/vehicles` — live vehicle positions and information.
+
+## Source code
+
+https://github.com/tx-bers/OpenRailsNSW
+
+## Important
+
+OpenRailsNSW is an independent project. It is not an official Transport for NSW application.
+
+Never expose API keys, passwords, environment variables or private server information.
