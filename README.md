@@ -1,58 +1,66 @@
-# OpenRailsNSW
+# 🚆 OpenRailsNSW
 
-A starter live rail-tracking website for Windows 10. It uses a Leaflet map with CARTO dark tiles based on OpenStreetMap data, plus a Python/Flask backend.
+**An independent live Sydney rail tracking project.**
 
-## What is included
+OpenRailsNSW is a web-based railway tracking platform that displays live Sydney Trains vehicle positions on an interactive map.
 
-- Interactive Sydney map
-- OpenStreetMap-based map tiles with attribution
-- Vehicle markers and clickable details
-- Vehicle list and feed status
-- Automatic refresh
-- Python backend that fetches and decodes a GTFS-Realtime VehiclePositions feed
-- Demo mode when no feed is configured; demo markers are explicitly labelled and are not real train positions
+🌐 **Live website:** https://krsrv.tail416182.ts.net/
 
-## Windows 10 setup
+## Features
 
-1. Install Python 3.10 or newer from https://www.python.org/downloads/
-2. During installation, tick **Add Python to PATH**.
-3. Extract this ZIP to a normal folder, such as `C:\OpenRailsNSW`.
-4. Double-click `install.bat` and wait for the packages to install.
-5. Double-click `start.bat`.
-6. Your browser should open `http://127.0.0.1:5000`.
+- Live Sydney Trains vehicle positions
+- Interactive map powered by Leaflet
+- Vehicle information and tracking
+- Train set and carriage information where available
+- Train filtering by fleet and category
+- Live feed status and refresh information
+- Public API for accessing vehicle data
 
-To stop the website, click the black server window and press `Ctrl+C`.
+## Technology
 
-## Live feed configuration
+- Python
+- Flask
+- Gunicorn
+- JavaScript
+- Leaflet
+- OpenStreetMap
+- Transport for NSW GTFS Realtime
 
-The project does not invent a NSW feed URL or pretend demo positions are live. You need a valid GTFS-Realtime **VehiclePositions** endpoint and any required access credentials.
+## API
 
-1. Stop the server.
-2. Open the `.env` file in Notepad.
-3. Set `GTFS_RT_VEHICLE_POSITIONS_URL` to the official VehiclePositions feed URL.
-4. If the provider requires an API key, set `NSW_OPEN_DATA_API_KEY` and adjust `NSW_API_KEY_HEADER` / `NSW_API_KEY_PREFIX` to match the provider's current documentation.
-5. Save the file and restart `start.bat`.
+OpenRailsNSW provides several endpoints:
 
-The API key stays in the Python backend and is not sent to the browser. Do not share your `.env` file.
+| Endpoint | Description |
+|---|---|
+| `/api/vehicles` | Live vehicle positions |
+| `/api/status` | Feed status |
+| `/api/info` | Project information |
 
-The parser currently reads vehicle ID, latitude/longitude, bearing, speed, route ID, trip ID, stop ID and feed timestamp when supplied by the feed. Human-readable route names, destinations and next-stop names require matching static GTFS schedule data; those can be added in a later version.
+See [API.md](API.md) for documentation.
 
-## Troubleshooting
+## Contributing
 
-- **Python not found:** reinstall Python and tick “Add Python to PATH”.
-- **Packages fail to install:** check internet access, then run `install.bat` again.
-- **Browser says it cannot connect:** check that the black server window is still open and visit `http://127.0.0.1:5000`.
-- **Map is blank:** the map tiles need an internet connection.
-- **Demo mode:** expected until a valid feed URL is configured.
-- **Feed error:** check the endpoint, credentials, and whether the endpoint returns a GTFS-Realtime protobuf feed rather than a web page or JSON response.
+Contributions are welcome!
 
-## Project layout
+1. Fork this repository.
+2. Create a new branch.
+3. Make your changes.
+4. Submit a Pull Request.
 
-- `app.py` — Flask server and GTFS-Realtime feed parser
-- `static/index.html` — page structure
-- `static/style.css` — styling
-- `static/app.js` — Leaflet map and vehicle rendering
-- `.env.example` — feed configuration template
-- `install.bat` — first-time setup
-- `start.bat` — run the website
-beep
+See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
+
+## Project Documentation
+
+- [API Documentation](API.md)
+- [Contribution Guidelines](CONTRIBUTING.md)
+- [AI Project Information](llms.txt)
+
+## Data Source
+
+Live railway information is sourced from Transport for NSW GTFS Realtime services.
+
+OpenRailsNSW is an independent project and is not affiliated with Transport for NSW.
+
+## Licence
+
+Check the repository's licence file for permitted use and redistribution.
