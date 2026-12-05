@@ -296,6 +296,22 @@ def status():
         "refresh_seconds": REFRESH_SECONDS
     })
 
+@app.get("/api/info")
+def api_info():
+    return jsonify({
+        "name": "OpenRailsNSW",
+        "description": "Independent live Sydney rail tracking project.",
+        "version": "1.0.0",
+        "status_endpoint": "/api/status",
+        "vehicles_endpoint": "/api/vehicles",
+"documentation": {
+    "api": "https://github.com/tx-bers/OpenRailsNSW/blob/main/API.md",
+    "contributors": "https://github.com/tx-bers/OpenRailsNSW/blob/main/CONTRIBUTING.md",
+    "ai": "https://github.com/tx-bers/OpenRailsNSW/blob/main/llms.txt"
+},
+        "data_source": "Transport for NSW GTFS Realtime",
+        "refresh_seconds": REFRESH_SECONDS
+    })
 
 if __name__ == "__main__":
     print("\nOpenRailsNSW is starting...")
