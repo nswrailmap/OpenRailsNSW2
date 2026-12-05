@@ -1,0 +1,295 @@
+
+const map = L.map('map', { zoomControl: false }).setView([-33.8688, 151.2093], 12);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '&copy; OpenStreetMap contributors',
+  maxZoom: 19
+}).addTo(map);
+
+const markers = new Map();
+let selectedId = null;
+let selectedFilter = 'all';
+let selectedCarriages = 'all';
+
+const $ = id => document.getElementById(id);
+
+function esc(value) {
+  return String(value ?? '—').replace(/[&<>"']/g, c => ({
+    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+  }[c]));
+}
+
+
+
+function markerIcon(v) {
+  const route = esc(v.route_name || v.route_id || 'TRAIN');
+  const destination = esc(v.destination || 'Unknown');
+  const trainClass = esc(v.vehicle_category_id || 'CLASS UNKNOWN');
+
+  return L.divIcon({
+    className: '',
+    html: `
+      <div class="train-marker ${v.status === 'demo' ? 'demo' : ''}">
+        <span class="train-marker-route">${route} · ${destination}</span>
+        <span class="train-marker-destination">${trainClass}</span>
+      </div>
+    `,
+    iconSize: [125, 42],
+    iconAnchor: [62, 21]
+  });
+}
+
+
+
+function formatSpeed(speed) {
+  return Number.isFinite(Number(speed))
+    ? `${(Number(speed) * 3.6).toFixed(1)} km/h`
+    : 'Unavailable';
+}
+
+function formatDirection(bearing) {
+  if (bearing == null || !Number.isFinite(Number(bearing))) return 'Unavailable';
+  const directions = ['N','NE','E','SE','S','SW','W','NW'];
+  return directions[Math.round(Number(bearing) / 45) % 8];
+}
+
+function popupHtml(v) {
+  return `
+    <div class="popup-title">${esc(v.destination || v.label || v.id)}</div>
+    <div class="popup-muted">Live feed position</div>
+    <hr>
+    <div><b>Vehicle ID:</b> ${esc(v.id)}</div>
+    <div><b>Route:</b> ${esc(v.route_name || v.route_id)}</div>
+    <div><b>Route code:</b> ${esc(v.route_id)}</div>
+    <div><b>Destination:</b> ${esc(v.destination)}</div>
+    <div><b>Trip:</b> ${esc(v.trip_id)}</div>
+    <div><b>Current stop:</b> ${esc(v.stop_name || v.stop_id)}</div>
+    <div><b>Speed:</b> ${formatSpeed(v.speed)}</div>
+    <div><b>Direction:</b> ${formatDirection(v.bearing)}</div>
+    <div><b>Last update:</b> ${v.age_seconds == null ? 'Unknown' : `${v.age_seconds}s ago`}</div>
+	<div><b>Train class:</b> ${esc(v.vehicle_category_id || 'Unknown')}</div>
+<div><b>Block ID:</b> ${esc(v.block_id || 'Unknown')}</div>
+  `;
+}
+
+function selectVehicle(id) {
+  selectedId = id;
+
+  document.querySelectorAll('.vehicle-item').forEach(el => {
+    el.classList.toggle('active', el.dataset.id === id);
+  });
+
+  const marker = markers.get(id);
+  if (marker) {
+    map.panTo(marker.getLatLng());
+    marker.openPopup();
+  }
+}
+
+const trainGroups = {
+  suburban34: ['A', 'B', 'M', 'T'],
+  suburban2: ['C', 'K', 'S'],
+  intercityElectric: ['D', 'H', 'V'],
+  intercityDiesel: ['J', 'N'],
+  regional: ['P', 'X', 'R']
+};
+
+function matchesTrainFilter(v) {
+  if (selectedFilter === 'all') return true;
+
+  const category = String(v.vehicle_category_id || '').toUpperCase();
+
+  if (trainGroups[selectedFilter]) {
+    return trainGroups[selectedFilter].some(code =>
+      category.startsWith(code)
+    );
+  }
+
+  if (['AM', 'A', 'B', 'M', 'T', 'C', 'K', 'S',
+       'D', 'H', 'V', 'J', 'N', 'P', 'X', 'R'].includes(selectedFilter)) {
+    return category.startsWith(selectedFilter);
+  }
+
+  return false;
+}
+
+
+function renderVehicles(data) {
+  const vehicles = data.vehicles || [];
+  const carriageFilter = $('carriageFilter');
+
+const carriages = [...new Set(
+  vehicles.map(v => v.carriages).filter(v => v != null)
+)].sort((a, b) => a - b);
+
+carriageFilter.innerHTML =
+  '<option value="all">All carriage counts</option>' +
+  carriages.map(c => `<option value="${c}">${c} cars</option>`).join('');
+
+carriageFilter.value = carriages.map(String).includes(selectedCarriages)
+  ? selectedCarriages : 'all';
+
+selectedCarriages = carriageFilter.value;
+
+const visibleVehicles = vehicles.filter(v =>
+  matchesTrainFilter(v) &&
+  (selectedCarriages === 'all' ||
+   String(v.carriages) === selectedCarriages)
+);
+
+  $('vehicleCount').textContent = visibleVehicles.length;
+  $('countFoot').textContent = data.status === 'live'
+    ? 'Positions received from feed'
+    : 'Illustrative sample markers';
+
+  $('feedMode').textContent = data.status === 'live'
+    ? 'LIVE FEED'
+    : data.status === 'demo' ? 'DEMO MODE' : 'FEED ERROR';
+
+  $('feedMessage').textContent = data.message || 'No status message.';
+  $('feedIndicator').className = `feed-indicator ${data.status}`;
+  $('statusDot').className = `status-dot ${data.status}`;
+
+  $('statusText').textContent = data.status === 'live'
+    ? 'Live data connected'
+    : data.status === 'demo' ? 'Demo mode' : 'Feed unavailable';
+
+  $('lastUpdated').textContent = data.updated_at
+    ? new Date(data.updated_at).toLocaleTimeString()
+    : '—';
+
+  const currentIds = new Set(vehicles.map(v => String(v.id)));
+
+  for (const [id, marker] of markers) {
+    if (!currentIds.has(id)) {
+      map.removeLayer(marker);
+      markers.delete(id);
+    }
+  }
+
+  vehicles.forEach(v => {
+    if (!Number.isFinite(Number(v.latitude)) ||
+        !Number.isFinite(Number(v.longitude))) return;
+
+    const id = String(v.id);
+    let marker = markers.get(id);
+
+    if (!marker) {
+      marker = L.marker([v.latitude, v.longitude], {
+        icon: markerIcon(v)
+      }).addTo(map);
+
+      marker.on('click', () => selectVehicle(id));
+      markers.set(id, marker);
+    } else {
+      marker.setLatLng([v.latitude, v.longitude]);
+      marker.setIcon(markerIcon(v));
+    }
+
+    marker.bindPopup(popupHtml(v));
+
+const matchesSet = matchesTrainFilter(v);
+
+    const matchesCarriages =
+      selectedCarriages === 'all' ||
+      String(v.carriages) === selectedCarriages;
+
+    if (matchesSet && matchesCarriages) {
+      if (!map.hasLayer(marker)) marker.addTo(map);
+    } else {
+      if (map.hasLayer(marker)) map.removeLayer(marker);
+    }
+  });
+
+  $('vehicleList').innerHTML = visibleVehicles.length
+    ? visibleVehicles.map(v => `
+      <div class="vehicle-item ${selectedId === String(v.id) ? 'active' : ''}"
+           data-id="${esc(v.id)}">
+        <div class="vehicle-title">
+          ${esc(v.route_name || v.route_id || 'Unknown route')}
+          → ${esc(v.destination || v.label || 'Unknown destination')}
+        </div>
+        <div class="vehicle-meta">
+          ${esc(v.set_name || 'Unknown set')} ·
+          ${v.carriages == null ? 'Unknown carriages' : `${v.carriages} cars`}
+        </div>
+        <div class="vehicle-meta">
+          Current station: ${esc(v.stop_name || v.stop_id || 'Unknown')}
+        </div>
+        <div class="vehicle-meta">
+          Speed: ${esc(formatSpeed(v.speed))} ·
+          Direction: ${esc(formatDirection(v.bearing))}
+        </div>
+        <div class="vehicle-meta">
+          ${v.status === 'demo' ? 'DEMO' : 'LIVE'} ·
+          ${v.age_seconds == null ? 'Unknown update time' : `${v.age_seconds}s ago`}
+        </div>
+      </div>
+    `).join('')
+    : `<div class="empty-list">No vehicle positions available.</div>`;
+
+  document.querySelectorAll('.vehicle-item').forEach(el => {
+    el.addEventListener('click', () => selectVehicle(el.dataset.id));
+  });
+}
+
+async function loadVehicles(force = false) {
+  try {
+    const response = await fetch('/api/vehicles' + (force ? '?refresh=1' : ''), {
+      cache: 'no-store'
+    });
+
+    if (!response.ok) throw new Error(`Server returned ${response.status}`);
+
+    renderVehicles(await response.json());
+  } catch (err) {
+    $('statusText').textContent = 'Backend unavailable';
+    $('feedMessage').textContent = err.message;
+    $('feedMode').textContent = 'CONNECTION ERROR';
+    $('feedIndicator').className = 'feed-indicator error';
+    $('statusDot').className = 'status-dot error';
+  }
+}
+
+$('recenterBtn').addEventListener('click', () => {
+  map.setView([-33.8688, 151.2093], 12);
+});
+
+$('refreshBtn').addEventListener('click', () => loadVehicles(true));
+
+const filterButton = $('setFilterButton');
+const filterMenu = $('setFilterMenu');
+const filterLabel = $('setFilterLabel');
+
+filterButton.addEventListener('click', () => {
+  filterMenu.classList.toggle('open');
+});
+
+filterMenu.querySelectorAll('.filter-option').forEach(option => {
+  option.addEventListener('click', () => {
+    selectedFilter = option.dataset.filter;
+    filterLabel.textContent = option.textContent.replace('✓', '').trim();
+
+    filterMenu.querySelectorAll('.filter-option').forEach(item => {
+      item.classList.remove('selected');
+      const tick = item.querySelector('span');
+      if (tick) tick.remove();
+    });
+
+    option.classList.add('selected');
+
+    const tick = document.createElement('span');
+    tick.textContent = '✓';
+    option.appendChild(tick);
+
+    filterMenu.classList.remove('open');
+    loadVehicles(true);
+  });
+});
+
+$('carriageFilter').addEventListener('change', event => {
+  selectedCarriages = event.target.value;
+  loadVehicles(true);
+});
+loadVehicles();
+setInterval(loadVehicles, 15000);

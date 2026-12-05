@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenRailsNSW — Live Rail Map</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">OR</div>
+      <div><div class="brand-name">OpenRails<span>NSW</span></div><div class="brand-sub">SYDNEY RAIL NETWORK</div></div>
+    </div>
+    <div class="top-status"><span id="statusDot" class="status-dot"></span><span id="statusText">Connecting…</span></div>
+  </header>
+
+  <main class="workspace">
+    <aside class="sidebar">
+      <section class="intro">
+        <div class="eyebrow">NETWORK OVERVIEW</div>
+        <h1>Live rail map</h1>
+        <p>Track train positions across the network.</p>
+      </section>
+
+      <section class="stat-card">
+        <div class="stat-label">VEHICLES ON MAP</div>
+        <div class="stat-number" id="vehicleCount">—</div>
+        <div class="stat-foot" id="countFoot">Waiting for data</div>
+      </section>
+
+      <section class="vehicle-section">
+  <div class="section-heading">VEHICLES</div>
+
+
+<div class="train-filter">
+  <button id="setFilterButton" class="class-filter filter-button" type="button">
+    <span id="setFilterLabel">Any</span>
+    <span>⌄</span>
+  </button>
+
+  <div id="setFilterMenu" class="train-filter-menu">
+    <button class="filter-option selected" data-filter="all">
+      Any <span>✓</span>
+    </button>
+
+    <div class="filter-heading">Rapid Transit - Metro</div>
+    <button class="filter-option" data-filter="AM">Alstom Metropolis (AM)</button>
+
+    <div class="filter-heading">Suburban - 3rd/4th Gen</div>
+    <button class="filter-option" data-filter="suburban34">All Suburban - 3rd/4th Gen</button>
+    <button class="filter-option" data-filter="A">Waratah (A)</button>
+    <button class="filter-option" data-filter="B">Waratah Series 2 (B)</button>
+    <button class="filter-option" data-filter="M">Millennium (M)</button>
+    <button class="filter-option" data-filter="T">Tangara (T)</button>
+
+    <div class="filter-heading">Suburban - 2nd Gen</div>
+    <button class="filter-option" data-filter="suburban2">All Suburban - 2nd Gen</button>
+    <button class="filter-option" data-filter="C">C set</button>
+    <button class="filter-option" data-filter="K">K set</button>
+    <button class="filter-option" data-filter="S">S set</button>
+
+    <div class="filter-heading">Intercity - Electric</div>
+    <button class="filter-option" data-filter="intercityElectric">All Intercity - Electric</button>
+    <button class="filter-option" data-filter="D">Mariyung (D)</button>
+    <button class="filter-option" data-filter="H">OSCAR (H)</button>
+    <button class="filter-option" data-filter="V">V set</button>
+
+    <div class="filter-heading">Intercity - Diesel</div>
+    <button class="filter-option" data-filter="intercityDiesel">All Intercity - Diesel</button>
+    <button class="filter-option" data-filter="J">Hunter (J)</button>
+    <button class="filter-option" data-filter="N">Endeavour (N)</button>
+
+    <div class="filter-heading">Regional</div>
+    <button class="filter-option" data-filter="regional">All Regional</button>
+    <button class="filter-option" data-filter="P">Xplorer (P)</button>
+    <button class="filter-option" data-filter="X">XPT (X)</button>
+    <button class="filter-option" data-filter="R">New Regional Fleet (R)</button>
+
+    <div class="filter-heading">Miscellaneous</div>
+    <button class="filter-option" data-filter="indianPacific">Indian Pacific</button>
+    <button class="filter-option" data-filter="heritage">Heritage</button>
+    <button class="filter-option" data-filter="inspection">Track Inspection</button>
+    <button class="filter-option" data-filter="freight">Non-timetabled / Freight</button>
+  </div>
+</div>
+
+
+<select id="carriageFilter" class="class-filter">
+  <option value="all">All carriage counts</option>
+</select>
+        <div class="feed-row"><span class="feed-indicator" id="feedIndicator"></span><strong id="feedMode">Checking feed</strong></div>
+        <p id="feedMessage">Connecting to the tracking service…</p>
+        <div class="updated">Last update: <span id="lastUpdated">—</span></div>
+      </section>
+
+      <section class="vehicle-section">
+        <div class="section-heading">VEHICLES</div>
+        <div id="vehicleList" class="vehicle-list"><div class="empty-list">Waiting for vehicle data…</div></div>
+      </section>
+
+      <div class="sidebar-footer">
+        <span>OpenStreetMap map data</span>
+        <span>OpenRailsNSW · Preview</span>
+      </div>
+    </aside>
+
+    <section class="map-wrap">
+      <div id="map"></div>
+      <div class="map-controls">
+        <button id="recenterBtn" title="Return to Sydney">⌖</button>
+        <button id="refreshBtn" title="Refresh vehicle positions">↻</button>
+      </div>
+      <div class="map-legend"><span class="legend-dot"></span> Train marker <span class="legend-demo">DEMO markers are illustrative</span></div>
+      <div id="toast" class="toast" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
