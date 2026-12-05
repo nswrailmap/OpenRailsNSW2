@@ -55,3 +55,4 @@ The parser currently reads vehicle ID, latitude/longitude, bearing, speed, route
 - `.env.example` — feed configuration template
 - `install.bat` — first-time setup
 - `start.bat` — run the website
+beep
