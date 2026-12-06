@@ -50,6 +50,41 @@ project is in alpha.
 - Better mobile layout and saved filter preferences
 - Automated deployments and uptime monitoring
 
+# ToDo list for ORNSW
+
+## KEYS
+- ☑️ = done
+- ❔️ = unsure
+- ❌️ = canceled/delayed
+- 🔶️ = semi working
+- ❎️ = to be added
+
+## ■
+- ☑️Add tracking api for base map
+- 🔶️Station info
+- ☑️Fleets
+- ☑️Car count
+- ❎️Rare trains notification
+- ❎️Pull rare trains from various sources
+- ❎️Add selection for "favourite train sets" in a banner
+- ❔️Add freight trains
+- ❎️Add maintenance center areas
+- ❎️Add level crossings
+- ❔️Add Predicted routes for some runs (example from fmc to enfield to Sydenham and exiting)
+- ❔️Add different map styles
+- ❌️Mobile app
+- ❎️Train speeds
+- 🔶️Predicted times
+- ❎️Custom markers around rail corridors
+- 🔶️Track work info
+- ❎️Aproxximate from stations /  in stations or depots
+- ❔️Tracking time out counter, reasons
+- ❎️Ui theming
+- ❎️Run history
+[  ] 
+
+
+
 ### Known limitations
 
 - The timetable takes a few seconds to load after the service starts.
