@@ -4,7 +4,7 @@
 [![Status](https://img.shields.io/badge/status-alpha-orange?style=flat-square)](#project-status)
 [![GitHub stars](https://img.shields.io/github/stars/tx-bers/OpenRailsNSW?style=flat-square&logo=github)](https://github.com/tx-bers/OpenRailsNSW/stargazers)
 [![Forks](https://img.shields.io/github/forks/tx-bers/OpenRailsNSW?style=flat-square&logo=github)](https://github.com/tx-bers/OpenRailsNSW/forks)
-[![Website](https://img.shields.io/website?url=https%3A%2F%2Fkrsrv.tail416182.ts.net%2F&label=website&style=flat-square)](https://krsrv.tail416182.ts.net/)
+[![Website](https://img.shields.io/badge/website-live-2ea44f?style=flat-square&logo=googlechrome&logoColor=white)](https://krsrv.tail416182.ts.net/)
 [![Website visitors](https://img.shields.io/endpoint?url=https%3A%2F%2Fkrsrv.tail416182.ts.net%2Fapi%2Fstats%2Fbadge&style=flat-square)](https://krsrv.tail416182.ts.net/)
 [![Last commit](https://img.shields.io/github/last-commit/tx-bers/OpenRailsNSW?style=flat-square&logo=git)](https://github.com/tx-bers/OpenRailsNSW/commits/main)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](#technology)
@@ -66,7 +66,7 @@ project is in alpha.
 | Website visitors | `/api/stats` — first-party counter on the live site |
 | Page views and visitors today | `/api/stats` |
 | GitHub stars and forks | GitHub |
-| Website uptime | shields.io website check |
+| Website status | live badge and manual checks |
 
 The visitor counter is privacy-friendly. It stores a salted SHA-256 hash of the
 request IP address and user agent — never the raw address — and only exposes
