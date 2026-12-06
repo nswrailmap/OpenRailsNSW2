@@ -81,6 +81,7 @@ project is in alpha.
 - ❔️Tracking time out counter, reasons
 - ❎️Ui theming
 - ❎️Run history
+- ❎️Add heritage events
 [  ] 
 
 
