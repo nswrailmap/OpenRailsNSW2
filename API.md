@@ -94,6 +94,34 @@ Each **alert** has: `id`, `header`, `description`, `url`, `cause`, `effect`, `ac
 - `mentioned` - the alert text names the station but has no stop id
 - `line` - the alert applies to a line that stops here
 
+## Statistics API
+
+### `GET /api/stats`
+
+Public, privacy-friendly visit totals. The counter stores a salted SHA-256 hash of the
+request IP address and user agent; raw addresses are never stored.
+
+| Field | Description |
+|---|---|
+| version | Current app version, e.g. `0.3.0-alpha` |
+| views | Total page views |
+| visitors | Unique visitors across all time |
+| today_views | Page views today (Sydney time) |
+| today_visitors | Unique visitors today (Sydney time) |
+| tracking_since | ISO timestamp of the first recorded visit |
+| day | Current Sydney date |
+
+### `GET /api/stats/badge`
+
+Returns [shields.io endpoint](https://shields.io/badges/endpoint-badge) JSON for the
+visitor counter. Optional query parameter `metric`:
+
+- `visitors` (default) — unique website visitors
+- `views` — total page views
+- `today` — unique visitors today
+
+This is what the visitors badge in the README uses.
+
 ## Data refresh
 
 - Live feed refresh interval: 15 seconds.

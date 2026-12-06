@@ -4,6 +4,9 @@ import re
 import time
 import csv
 import io
+import hashlib
+import secrets
+import sqlite3
 import threading
 import zipfile
 from array import array
@@ -44,6 +47,10 @@ STATION_REFRESH_SECONDS = max(10, int(os.getenv("STATION_REFRESH_SECONDS", "20")
 ALERT_REFRESH_SECONDS = max(30, int(os.getenv("ALERT_REFRESH_SECONDS", "60")))
 STATIC_RETRY_SECONDS = 300
 UPCOMING_ALERT_WINDOW = 72 * 3600
+
+APP_VERSION = "0.3.0-alpha"
+BASE_DIR = Path(__file__).resolve().parent
+ANALYTICS_DB = Path(os.getenv("ANALYTICS_DB", BASE_DIR / "data" / "analytics.db"))
 
 # Non-revenue, special and regional services are "notable": they are the rare
 # sets (XPT, Xplorer, Hunter, Endeavour, V-set, engineering vehicles, empty
@@ -1205,8 +1212,179 @@ def _stations_unavailable():
 
 
 # ---------------------------------------------------------------------------
+# Visit analytics (privacy-friendly, first party)
+#
+# A page view is counted when someone loads the app. Each visitor gets a short
+# salted hash of their IP + user agent; raw addresses are never stored. The
+# totals are exposed publicly through /api/stats so the README badge and the
+# site footer can display a live count.
+# ---------------------------------------------------------------------------
+
+_analytics_lock = threading.Lock()
+_analytics_ready = False
+_visitor_salt = None
+
+
+def _analytics_connect():
+    conn = sqlite3.connect(ANALYTICS_DB, timeout=10)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA busy_timeout=10000")
+    return conn
+
+
+def _ensure_analytics():
+    global _analytics_ready, _visitor_salt
+    if _analytics_ready:
+        return
+    with _analytics_lock:
+        if _analytics_ready:
+            return
+        ANALYTICS_DB.parent.mkdir(parents=True, exist_ok=True)
+        conn = _analytics_connect()
+        try:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS meta (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS visitors (
+                    visitor TEXT PRIMARY KEY,
+                    first_seen INTEGER NOT NULL,
+                    last_seen INTEGER NOT NULL,
+                    visits INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE IF NOT EXISTS daily (
+                    day TEXT PRIMARY KEY,
+                    visits INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE IF NOT EXISTS daily_visitors (
+                    day TEXT NOT NULL,
+                    visitor TEXT NOT NULL,
+                    PRIMARY KEY (day, visitor)
+                );
+                """
+            )
+            row = conn.execute(
+                "SELECT value FROM meta WHERE key = 'visitor_salt'"
+            ).fetchone()
+            if row is None:
+                _visitor_salt = secrets.token_hex(16)
+                conn.execute(
+                    "INSERT INTO meta(key, value) VALUES('visitor_salt', ?)",
+                    (_visitor_salt,),
+                )
+            else:
+                _visitor_salt = row[0]
+            conn.commit()
+        finally:
+            conn.close()
+        _analytics_ready = True
+
+
+def _client_ip():
+    # Tailscale Funnel and other reverse proxies pass the real address here.
+    forwarded = request.headers.get("X-Forwarded-For", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.remote_addr or "unknown"
+
+
+def _visitor_id():
+    _ensure_analytics()
+    user_agent = request.headers.get("User-Agent", "")
+    raw = f"{_visitor_salt}|{_client_ip()}|{user_agent}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+
+
+def record_visit():
+    _ensure_analytics()
+    now = int(time.time())
+    day = datetime.fromtimestamp(now, LOCAL_TIMEZONE).strftime("%Y-%m-%d")
+    visitor = _visitor_id()
+
+    with _analytics_lock:
+        conn = _analytics_connect()
+        try:
+            conn.execute(
+                """
+                INSERT INTO visitors(visitor, first_seen, last_seen, visits)
+                VALUES(?, ?, ?, 1)
+                ON CONFLICT(visitor) DO UPDATE SET
+                    last_seen = excluded.last_seen,
+                    visits = visitors.visits + 1
+                """,
+                (visitor, now, now),
+            )
+            conn.execute(
+                """
+                INSERT INTO daily(day, visits) VALUES(?, 1)
+                ON CONFLICT(day) DO UPDATE SET visits = daily.visits + 1
+                """,
+                (day,),
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO daily_visitors(day, visitor) VALUES(?, ?)",
+                (day, visitor),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def analytics_stats():
+    _ensure_analytics()
+    now = int(time.time())
+    day = datetime.fromtimestamp(now, LOCAL_TIMEZONE).strftime("%Y-%m-%d")
+
+    with _analytics_lock:
+        conn = _analytics_connect()
+        try:
+            views = conn.execute(
+                "SELECT COALESCE(SUM(visits), 0) FROM visitors"
+            ).fetchone()[0]
+            visitors = conn.execute(
+                "SELECT COUNT(*) FROM visitors"
+            ).fetchone()[0]
+            first_seen = conn.execute(
+                "SELECT MIN(first_seen) FROM visitors"
+            ).fetchone()[0]
+            today_row = conn.execute(
+                "SELECT visits FROM daily WHERE day = ?", (day,)
+            ).fetchone()
+            today_views = today_row[0] if today_row else 0
+            today_visitors = conn.execute(
+                "SELECT COUNT(*) FROM daily_visitors WHERE day = ?", (day,)
+            ).fetchone()[0]
+        finally:
+            conn.close()
+
+    return {
+        "views": int(views),
+        "visitors": int(visitors),
+        "today_views": int(today_views),
+        "today_visitors": int(today_visitors),
+        "tracking_since": (
+            datetime.fromtimestamp(first_seen, LOCAL_TIMEZONE).isoformat()
+            if first_seen else None
+        ),
+        "day": day,
+    }
+
+
+# ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
+
+@app.before_request
+def _count_page_view():
+    if request.method == "GET" and request.path in ("/", "/index.html"):
+        try:
+            record_visit()
+        except Exception as exc:
+            print(f"Visit analytics unavailable: {exc}")
+
 
 @app.get("/")
 def index():
@@ -1228,8 +1406,42 @@ def status():
         "updated_at": data["updated_at"],
         "feed_configured": bool(FEED_URL),
         "stations_loaded": bool(station_lookup),
+        "version": APP_VERSION,
         "refresh_seconds": REFRESH_SECONDS
     })
+
+
+@app.get("/api/stats")
+def stats():
+    data = analytics_stats()
+    data["version"] = APP_VERSION
+    data["name"] = "OpenRailsNSW"
+    response = jsonify(data)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/api/stats/badge")
+def stats_badge():
+    data = analytics_stats()
+    metric = request.args.get("metric", "visitors")
+
+    if metric == "views":
+        label, value = "website views", data["views"]
+    elif metric == "today":
+        label, value = "visitors today", data["today_visitors"]
+    else:
+        label, value = "website visitors", data["visitors"]
+
+    response = jsonify({
+        "schemaVersion": 1,
+        "label": label,
+        "message": f"{value:,}",
+        "color": "2ea44f" if value else "9e9e9e",
+        "cacheSeconds": 300,
+    })
+    response.headers["Cache-Control"] = "public, max-age=300"
+    return response
 
 
 @app.get("/api/stations")
@@ -1336,10 +1548,12 @@ def api_info():
     return jsonify({
         "name": "OpenRailsNSW",
         "description": "Independent live Sydney rail tracking project.",
-        "version": "1.1.0",
+        "version": APP_VERSION,
         "status_endpoint": "/api/status",
         "vehicles_endpoint": "/api/vehicles",
         "stations_endpoint": "/api/stations",
+        "stats_endpoint": "/api/stats",
+        "github": "https://github.com/tx-bers/OpenRailsNSW",
 "documentation": {
     "api": "https://github.com/tx-bers/OpenRailsNSW/blob/main/API.md",
     "contributors": "https://github.com/tx-bers/OpenRailsNSW/blob/main/CONTRIBUTING.md",

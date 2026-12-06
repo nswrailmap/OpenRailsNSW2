@@ -3,6 +3,10 @@
 venv/
 __pycache__/
 *.pyc
+
 # Local backups and editor swap files
 *.bak-*
 *.swp
+
+# Visitor analytics database
+data/

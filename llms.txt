@@ -4,13 +4,16 @@
 
 ## About
 
-OpenRailsNSW displays live train positions across the Sydney rail network using Transport for NSW GTFS Realtime data.
+OpenRailsNSW displays live train positions across the Sydney rail network using Transport for NSW GTFS Realtime data. Current version: **0.3.0-alpha**.
+
+Live website: https://krsrv.tail416182.ts.net/
 
 ## Technology
 
 - Python and Flask: backend
 - JavaScript: frontend logic
 - HTML and CSS: interface
+- SQLite: privacy-friendly visitor analytics
 - Leaflet: interactive map
 - OpenStreetMap: map tiles
 - Transport for NSW: live vehicle data
@@ -24,8 +27,12 @@ OpenRailsNSW displays live train positions across the Sydney rail network using 
 ## API
 
 - `/api/vehicles` — live vehicle positions and information.
+- `/api/status` — feed status and version.
 - `/api/stations` — list of stations.
 - `/api/stations/<id>` — station details, upcoming trains and alerts.
+- `/api/stats` — website visitors, page views and today's totals.
+- `/api/stats/badge` — shields.io badge data for the visitor counter.
+- `/api/info` — project information.
 
 ## Source code
 

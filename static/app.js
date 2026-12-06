@@ -371,9 +371,25 @@ $('clearAllFilters').addEventListener('click', () => {
   loadVehicles(true);
 });
 
+async function loadStats() {
+  try {
+    const response = await fetch('/api/stats', { cache: 'no-store' });
+    if (!response.ok) return;
+    const stats = await response.json();
+    const visitors = Number(stats.visitors || 0);
+    const label = visitors === 1 ? 'visitor' : 'visitors';
+    $('siteStats').textContent =
+      `v${stats.version || '0.3.0-alpha'} · ${visitors.toLocaleString()} ${label}`;
+  } catch (err) {
+    // Stats are optional; keep the static version label on failure.
+  }
+}
+
 $('carriageFilter').addEventListener('change', event => {
   selectedCarriages = event.target.value;
   loadVehicles(true);
 });
 loadVehicles();
+loadStats();
 setInterval(loadVehicles, 15000);
+setInterval(loadStats, 60000);
