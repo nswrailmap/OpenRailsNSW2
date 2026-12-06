@@ -24,6 +24,8 @@ OpenRailsNSW displays live train positions across the Sydney rail network using 
 ## API
 
 - `/api/vehicles` — live vehicle positions and information.
+- `/api/stations` — list of stations.
+- `/api/stations/<id>` — station details, upcoming trains and alerts.
 
 ## Source code
 

@@ -31,65 +31,64 @@
       </section>
 
       <section class="vehicle-section">
-  <div class="section-heading">VEHICLES</div>
+        <div class="section-heading">TRAINS TO SHOW ON THE MAP</div>
 
+        <div class="train-filter">
+          <button id="setFilterButton" class="class-filter filter-button" type="button">
+            <span id="setFilterLabel">Any (All selected)</span>
+            <span>⌄</span>
+          </button>
 
-<div class="train-filter">
-  <button id="setFilterButton" class="class-filter filter-button" type="button">
-    <span id="setFilterLabel">Any</span>
-    <span>⌄</span>
-  </button>
+          <div id="setFilterMenu" class="train-filter-menu">
+            <div class="filter-actions">
+              <button id="selectAllFilters" type="button" class="filter-action-btn">Select All</button>
+              <button id="clearAllFilters" type="button" class="filter-action-btn">Clear All</button>
+            </div>
 
-  <div id="setFilterMenu" class="train-filter-menu">
-    <button class="filter-option selected" data-filter="all">
-      Any <span>✓</span>
-    </button>
+            <div class="filter-heading">Rapid Transit - Metro</div>
+            <label class="filter-option-label"><input type="checkbox" value="AM" checked> Alstom Metropolis (AM) <span class="filter-count" data-group="AM">(—)</span></label>
 
-    <div class="filter-heading">Rapid Transit - Metro</div>
-    <button class="filter-option" data-filter="AM">Alstom Metropolis (AM)</button>
+            <div class="filter-heading">Suburban - 3rd/4th Gen</div>
+            <label class="filter-option-label"><input type="checkbox" value="suburban34" checked> All Suburban - 3rd/4th Gen <span class="filter-count" data-group="suburban34">(—)</span></label>
+            <label class="filter-option-label sub-item"><input type="checkbox" value="A" checked> Waratah (A) <span class="filter-count" data-group="A">(—)</span></label>
+            <label class="filter-option-label sub-item"><input type="checkbox" value="B" checked> Waratah Series 2 (B) <span class="filter-count" data-group="B">(—)</span></label>
+            <label class="filter-option-label sub-item"><input type="checkbox" value="M" checked> Millennium (M) <span class="filter-count" data-group="M">(—)</span></label>
+            <label class="filter-option-label sub-item"><input type="checkbox" value="T" checked> Tangara (T) <span class="filter-count" data-group="T">(—)</span></label>
 
-    <div class="filter-heading">Suburban - 3rd/4th Gen</div>
-    <button class="filter-option" data-filter="suburban34">All Suburban - 3rd/4th Gen</button>
-    <button class="filter-option" data-filter="A">Waratah (A)</button>
-    <button class="filter-option" data-filter="B">Waratah Series 2 (B)</button>
-    <button class="filter-option" data-filter="M">Millennium (M)</button>
-    <button class="filter-option" data-filter="T">Tangara (T)</button>
+            <div class="filter-heading">Suburban - 2nd Gen</div>
+            <label class="filter-option-label"><input type="checkbox" value="suburban2" checked> All Suburban - 2nd Gen <span class="filter-count" data-group="suburban2">(—)</span></label>
+            <label class="filter-option-label sub-item"><input type="checkbox" value="C" checked> C set <span class="filter-count" data-group="C">(—)</span></label>
+            <label class="filter-option-label sub-item"><input type="checkbox" value="K" checked> K set <span class="filter-count" data-group="K">(—)</span></label>
+            <label class="filter-option-label sub-item"><input type="checkbox" value="S" checked> S set <span class="filter-count" data-group="S">(—)</span></label>
 
-    <div class="filter-heading">Suburban - 2nd Gen</div>
-    <button class="filter-option" data-filter="suburban2">All Suburban - 2nd Gen</button>
-    <button class="filter-option" data-filter="C">C set</button>
-    <button class="filter-option" data-filter="K">K set</button>
-    <button class="filter-option" data-filter="S">S set</button>
+            <div class="filter-heading">Intercity - Electric</div>
+            <label class="filter-option-label"><input type="checkbox" value="intercityElectric" checked> All Intercity - Electric <span class="filter-count" data-group="intercityElectric">(—)</span></label>
+            <label class="filter-option-label sub-item"><input type="checkbox" value="D" checked> Mariyung (D) <span class="filter-count" data-group="D">(—)</span></label>
+            <label class="filter-option-label sub-item"><input type="checkbox" value="H" checked> OSCAR (H) <span class="filter-count" data-group="H">(—)</span></label>
+            <label class="filter-option-label sub-item"><input type="checkbox" value="V" checked> V set <span class="filter-count" data-group="V">(—)</span></label>
 
-    <div class="filter-heading">Intercity - Electric</div>
-    <button class="filter-option" data-filter="intercityElectric">All Intercity - Electric</button>
-    <button class="filter-option" data-filter="D">Mariyung (D)</button>
-    <button class="filter-option" data-filter="H">OSCAR (H)</button>
-    <button class="filter-option" data-filter="V">V set</button>
+            <div class="filter-heading">Intercity - Diesel</div>
+            <label class="filter-option-label"><input type="checkbox" value="intercityDiesel" checked> All Intercity - Diesel <span class="filter-count" data-group="intercityDiesel">(—)</span></label>
+            <label class="filter-option-label sub-item"><input type="checkbox" value="J" checked> Hunter (J) <span class="filter-count" data-group="J">(—)</span></label>
+            <label class="filter-option-label sub-item"><input type="checkbox" value="N" checked> Endeavour (N) <span class="filter-count" data-group="N">(—)</span></label>
 
-    <div class="filter-heading">Intercity - Diesel</div>
-    <button class="filter-option" data-filter="intercityDiesel">All Intercity - Diesel</button>
-    <button class="filter-option" data-filter="J">Hunter (J)</button>
-    <button class="filter-option" data-filter="N">Endeavour (N)</button>
+            <div class="filter-heading">Regional</div>
+            <label class="filter-option-label"><input type="checkbox" value="regional" checked> All Regional <span class="filter-count" data-group="regional">(—)</span></label>
+            <label class="filter-option-label sub-item"><input type="checkbox" value="P" checked> Xplorer (P) <span class="filter-count" data-group="P">(—)</span></label>
+            <label class="filter-option-label sub-item"><input type="checkbox" value="X" checked> XPT (X) <span class="filter-count" data-group="X">(—)</span></label>
+            <label class="filter-option-label sub-item"><input type="checkbox" value="R" checked> New Regional Fleet (R) <span class="filter-count" data-group="R">(—)</span></label>
 
-    <div class="filter-heading">Regional</div>
-    <button class="filter-option" data-filter="regional">All Regional</button>
-    <button class="filter-option" data-filter="P">Xplorer (P)</button>
-    <button class="filter-option" data-filter="X">XPT (X)</button>
-    <button class="filter-option" data-filter="R">New Regional Fleet (R)</button>
+            <div class="filter-heading">Miscellaneous</div>
+            <label class="filter-option-label"><input type="checkbox" value="indianPacific" checked> Indian Pacific <span class="filter-count" data-group="indianPacific">(—)</span></label>
+            <label class="filter-option-label"><input type="checkbox" value="heritage" checked> Heritage <span class="filter-count" data-group="heritage">(—)</span></label>
+            <label class="filter-option-label"><input type="checkbox" value="inspection" checked> Track Inspection <span class="filter-count" data-group="inspection">(—)</span></label>
+            <label class="filter-option-label"><input type="checkbox" value="freight" checked> Non-timetabled / Freight <span class="filter-count" data-group="freight">(—)</span></label>
+          </div>
+        </div>
 
-    <div class="filter-heading">Miscellaneous</div>
-    <button class="filter-option" data-filter="indianPacific">Indian Pacific</button>
-    <button class="filter-option" data-filter="heritage">Heritage</button>
-    <button class="filter-option" data-filter="inspection">Track Inspection</button>
-    <button class="filter-option" data-filter="freight">Non-timetabled / Freight</button>
-  </div>
-</div>
-
-
-<select id="carriageFilter" class="class-filter">
-  <option value="all">All carriage counts</option>
-</select>
+        <select id="carriageFilter" class="class-filter">
+          <option value="all">All carriage counts</option>
+        </select>
         <div class="feed-row"><span class="feed-indicator" id="feedIndicator"></span><strong id="feedMode">Checking feed</strong></div>
         <p id="feedMessage">Connecting to the tracking service…</p>
         <div class="updated">Last update: <span id="lastUpdated">—</span></div>
@@ -108,6 +107,31 @@
 
     <section class="map-wrap">
       <div id="map"></div>
+
+      <div class="station-search" id="stationSearch">
+        <input id="stationSearchInput" type="search" placeholder="Search stations…" autocomplete="off" spellcheck="false" aria-label="Search stations">
+        <div id="stationResults" class="station-results"></div>
+      </div>
+
+      <aside id="stationPanel" class="station-panel" aria-label="Station information" hidden>
+        <header class="st-head">
+          <div class="st-head-top">
+            <div>
+              <div class="st-eyebrow">STATION</div>
+              <h2 id="stName" class="st-name">—</h2>
+            </div>
+            <button id="stClose" class="st-close" type="button" aria-label="Close station panel">✕</button>
+          </div>
+          <div id="stLines" class="st-lines"></div>
+          <div class="st-tabs" role="tablist">
+            <button class="st-tab active" data-tab="trains" role="tab" type="button">Next trains</button>
+            <button class="st-tab" data-tab="alerts" role="tab" type="button">Alerts <span id="stAlertCount" class="st-badge" hidden></span></button>
+            <button class="st-tab" data-tab="info" role="tab" type="button">Stop info</button>
+          </div>
+        </header>
+        <div id="stBody" class="st-body"></div>
+        <footer id="stFoot" class="st-foot"></footer>
+      </aside>
       <div class="map-controls">
         <button id="recenterBtn" title="Return to Sydney">⌖</button>
         <button id="refreshBtn" title="Refresh vehicle positions">↻</button>
@@ -119,5 +143,6 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="/static/app.js"></script>
+  <script src="/static/stations.js"></script>
 </body>
 </html>

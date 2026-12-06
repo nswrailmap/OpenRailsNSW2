@@ -10,6 +10,7 @@ const markers = new Map();
 let selectedId = null;
 let selectedFilter = 'all';
 let selectedCarriages = 'all';
+let tripVehicleIds = new Map();
 
 const $ = id => document.getElementById(id);
 
@@ -86,6 +87,15 @@ function selectVehicle(id) {
   }
 }
 
+let selectedFilters = new Set([
+  'AM', 'suburban34', 'A', 'B', 'M', 'T',
+  'suburban2', 'C', 'K', 'S',
+  'intercityElectric', 'D', 'H', 'V',
+  'intercityDiesel', 'J', 'N',
+  'regional', 'P', 'X', 'R',
+  'indianPacific', 'heritage', 'inspection', 'freight'
+]);
+
 const trainGroups = {
   suburban34: ['A', 'B', 'M', 'T'],
   suburban2: ['C', 'K', 'S'],
@@ -94,20 +104,32 @@ const trainGroups = {
   regional: ['P', 'X', 'R']
 };
 
-function matchesTrainFilter(v) {
-  if (selectedFilter === 'all') return true;
-
+function matchesTrainFilter(v, categoryCounts = null) {
   const category = String(v.vehicle_category_id || '').toUpperCase();
+  const routeId = String(v.route_id || '');
+  const routeName = String(v.route_name || '').toLowerCase();
+  const setName = String(v.set_name || '').toLowerCase();
 
-  if (trainGroups[selectedFilter]) {
-    return trainGroups[selectedFilter].some(code =>
-      category.startsWith(code)
-    );
+  // Check individual codes / groups
+  for (const f of selectedFilters) {
+    if (trainGroups[f]) {
+      if (trainGroups[f].some(code => category.startsWith(code))) return true;
+    }
+    if (['AM', 'A', 'B', 'M', 'T', 'C', 'K', 'S', 'D', 'H', 'V', 'J', 'N', 'P', 'X', 'R'].includes(f)) {
+      if (category.startsWith(f)) return true;
+    }
   }
 
-  if (['AM', 'A', 'B', 'M', 'T', 'C', 'K', 'S',
-       'D', 'H', 'V', 'J', 'N', 'P', 'X', 'R'].includes(selectedFilter)) {
-    return category.startsWith(selectedFilter);
+  // Miscellaneous checks
+  if (selectedFilters.has('indianPacific') && (routeId.includes('IP') || routeName.includes('indian pacific') || setName.includes('indian pacific'))) return true;
+  if (selectedFilters.has('heritage') && (routeName.includes('heritage') || setName.includes('heritage'))) return true;
+  if (selectedFilters.has('inspection') && (category.startsWith('I') || routeName.includes('inspection') || setName.includes('inspection'))) return true;
+  if (selectedFilters.has('freight') && (routeId.startsWith('RTTA') || routeName.includes('freight') || routeName.includes('non-revenue') || setName.includes('freight'))) return true;
+
+  // If none matched specifically but misc misc catches it:
+  if (!category && selectedFilters.size > 0) {
+    // If uncategorized, let freight/miscellaneous catch it if selected
+    if (selectedFilters.has('freight')) return true;
   }
 
   return false;
@@ -116,6 +138,9 @@ function matchesTrainFilter(v) {
 
 function renderVehicles(data) {
   const vehicles = data.vehicles || [];
+  tripVehicleIds = new Map(
+    vehicles.filter(v => v.trip_id).map(v => [v.trip_id, String(v.id)])
+  );
   const carriageFilter = $('carriageFilter');
 
 const carriages = [...new Set(
@@ -136,6 +161,8 @@ const visibleVehicles = vehicles.filter(v =>
   (selectedCarriages === 'all' ||
    String(v.carriages) === selectedCarriages)
 );
+
+  updateFilterCountsAndLabel(vehicles);
 
   $('vehicleCount').textContent = visibleVehicles.length;
   $('countFoot').textContent = data.status === 'live'
@@ -257,34 +284,91 @@ $('recenterBtn').addEventListener('click', () => {
 
 $('refreshBtn').addEventListener('click', () => loadVehicles(true));
 
+function updateFilterCountsAndLabel(vehicles) {
+  const counts = {};
+  const allCodes = ['AM', 'suburban34', 'A', 'B', 'M', 'T', 'suburban2', 'C', 'K', 'S',
+                    'intercityElectric', 'D', 'H', 'V', 'intercityDiesel', 'J', 'N',
+                    'regional', 'P', 'X', 'R', 'indianPacific', 'heritage', 'inspection', 'freight'];
+
+  for (const code of allCodes) {
+    counts[code] = vehicles.filter(v => {
+      const cat = String(v.vehicle_category_id || '').toUpperCase();
+      const rid = String(v.route_id || '');
+      const rname = String(v.route_name || '').toLowerCase();
+      const sname = String(v.set_name || '').toLowerCase();
+      if (trainGroups[code]) {
+        return trainGroups[code].some(c => cat.startsWith(c));
+      }
+      if (['AM', 'A', 'B', 'M', 'T', 'C', 'K', 'S', 'D', 'H', 'V', 'J', 'N', 'P', 'X', 'R'].includes(code)) {
+        return cat.startsWith(code);
+      }
+      if (code === 'indianPacific') return rid.includes('IP') || rname.includes('indian pacific') || sname.includes('indian pacific');
+      if (code === 'heritage') return rname.includes('heritage') || sname.includes('heritage');
+      if (code === 'inspection') return cat.startsWith('I') || rname.includes('inspection') || sname.includes('inspection');
+      if (code === 'freight') return rid.startsWith('RTTA') || rname.includes('freight') || rname.includes('non-revenue') || sname.includes('freight') || (!cat && true);
+      return false;
+    }).length;
+  }
+
+  document.querySelectorAll('.filter-count').forEach(span => {
+    const group = span.dataset.group;
+    if (counts[group] !== undefined) {
+      span.textContent = `(${counts[group]})`;
+    }
+  });
+
+  const totalSelected = selectedFilters.size;
+  const totalPossible = allCodes.length;
+  if (totalSelected === totalPossible) {
+    $('setFilterLabel').textContent = 'Any (All selected)';
+  } else if (totalSelected === 0) {
+    $('setFilterLabel').textContent = 'None selected';
+  } else {
+    const visibleCount = vehicles.filter(v => matchesTrainFilter(v)).length;
+    $('setFilterLabel').textContent = `${visibleCount} sets selected shown (${totalSelected}/${totalPossible} categories)`;
+  }
+}
+
 const filterButton = $('setFilterButton');
 const filterMenu = $('setFilterMenu');
-const filterLabel = $('setFilterLabel');
 
-filterButton.addEventListener('click', () => {
+filterButton.addEventListener('click', (e) => {
+  e.stopPropagation();
   filterMenu.classList.toggle('open');
 });
 
-filterMenu.querySelectorAll('.filter-option').forEach(option => {
-  option.addEventListener('click', () => {
-    selectedFilter = option.dataset.filter;
-    filterLabel.textContent = option.textContent.replace('✓', '').trim();
-
-    filterMenu.querySelectorAll('.filter-option').forEach(item => {
-      item.classList.remove('selected');
-      const tick = item.querySelector('span');
-      if (tick) tick.remove();
-    });
-
-    option.classList.add('selected');
-
-    const tick = document.createElement('span');
-    tick.textContent = '✓';
-    option.appendChild(tick);
-
+document.addEventListener('click', (e) => {
+  if (!filterMenu.contains(e.target) && e.target !== filterButton) {
     filterMenu.classList.remove('open');
+  }
+});
+
+filterMenu.querySelectorAll('input[type="checkbox"]').forEach(checkbox => {
+  checkbox.addEventListener('change', () => {
+    const val = checkbox.value;
+    if (checkbox.checked) {
+      selectedFilters.add(val);
+    } else {
+      selectedFilters.delete(val);
+    }
     loadVehicles(true);
   });
+});
+
+$('selectAllFilters').addEventListener('click', () => {
+  filterMenu.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+    cb.checked = true;
+    selectedFilters.add(cb.value);
+  });
+  loadVehicles(true);
+});
+
+$('clearAllFilters').addEventListener('click', () => {
+  filterMenu.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+    cb.checked = false;
+    selectedFilters.delete(cb.value);
+  });
+  loadVehicles(true);
 });
 
 $('carriageFilter').addEventListener('change', event => {

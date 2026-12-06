@@ -1,0 +1,516 @@
+// Station information: search, map markers and the station panel.
+// Loaded after app.js and reuses its globals (map, markers, $, esc, selectVehicle, tripVehicleIds).
+(() => {
+  const TZ = 'Australia/Sydney';
+  const MIN_MARKER_ZOOM = 11;
+  const POLL_MS = 15000;
+
+  const stationLayer = L.layerGroup();
+  const stationMarkers = new Map();
+  let stations = [];
+  let openId = null;
+  let activeTab = 'trains';
+  let detail = null;
+  let requestSeq = 0;
+  let toastTimer = null;
+  const expandedTrips = new Set();
+
+  const panel = $('stationPanel');
+  const body = $('stBody');
+  const foot = $('stFoot');
+  const searchBox = $('stationSearch');
+  const searchInput = $('stationSearchInput');
+  const results = $('stationResults');
+
+  // ---------- formatting helpers ----------
+
+  function clock(epoch) {
+    if (!epoch) return '—';
+    return new Date(epoch * 1000).toLocaleTimeString('en-AU', {
+      hour: '2-digit', minute: '2-digit', hour12: false, timeZone: TZ
+    });
+  }
+
+  function dateTime(epoch) {
+    if (!epoch) return '—';
+    return new Date(epoch * 1000).toLocaleString('en-AU', {
+      weekday: 'short', day: 'numeric', month: 'short',
+      hour: '2-digit', minute: '2-digit', hour12: false, timeZone: TZ
+    });
+  }
+
+  function due(seconds) {
+    if (seconds <= 30) return 'Now';
+    const minutes = Math.round(seconds / 60);
+    return minutes < 90 ? `${minutes} min` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  }
+
+  function delayInfo(seconds) {
+    if (seconds == null) return { text: 'Live time', cls: 'unknown' };
+    const minutes = Math.round(Math.abs(seconds) / 60);
+    if (Math.abs(seconds) < 60) return { text: 'On time', cls: 'ontime' };
+    if (seconds > 0) return { text: `${minutes} min late`, cls: minutes >= 10 ? 'verylate' : 'late' };
+    return { text: `${minutes} min early`, cls: 'early' };
+  }
+
+  function chip(name, color, textColor) {
+    const hex = /^[0-9a-f]{6}$/i;
+    const style = hex.test(color || '')
+      ? ` style="background:#${color};color:#${hex.test(textColor || '') ? textColor : 'ffffff'}"`
+      : '';
+    return `<span class="line-chip"${style}>${esc(name)}</span>`;
+  }
+
+  function showToast(message) {
+    const toast = $('toast');
+    toast.textContent = message;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('show'), 3500);
+  }
+
+  // ---------- station markers and search ----------
+
+  function markerStyle(selected) {
+    return selected
+      ? { radius: 8, color: '#17210a', weight: 3, fillColor: '#d8f36a', fillOpacity: 1 }
+      : { radius: 5, color: '#ffffff', weight: 2, fillColor: '#2f7fd1', fillOpacity: 1 };
+  }
+
+  function syncStationLayer() {
+    const show = map.getZoom() >= MIN_MARKER_ZOOM;
+    if (show && !map.hasLayer(stationLayer)) stationLayer.addTo(map);
+    if (!show && map.hasLayer(stationLayer)) map.removeLayer(stationLayer);
+  }
+
+  function buildMarkers() {
+    stationLayer.clearLayers();
+    stationMarkers.clear();
+
+    stations.forEach(s => {
+      const marker = L.circleMarker([s.latitude, s.longitude], markerStyle(s.id === openId))
+        .bindTooltip(s.name, { direction: 'top', offset: [0, -6] });
+      marker.on('click', () => openStation(s.id));
+      stationLayer.addLayer(marker);
+      stationMarkers.set(s.id, marker);
+    });
+
+    syncStationLayer();
+  }
+
+  function highlightSelected() {
+    stationMarkers.forEach((marker, id) => {
+      marker.setStyle(markerStyle(id === openId));
+      if (id === openId) marker.bringToFront();
+    });
+  }
+
+  async function loadStations() {
+    try {
+      const response = await fetch('/api/stations');
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || `Server returned ${response.status}`);
+
+      stations = data.stations || [];
+      searchInput.placeholder = 'Search stations…';
+      searchInput.disabled = false;
+      buildMarkers();
+
+      const wanted = new URLSearchParams(location.hash.slice(1)).get('station');
+      if (wanted && stations.some(s => s.id === wanted)) openStation(wanted, { pan: true });
+    } catch (err) {
+      searchInput.placeholder = 'Stations loading…';
+      searchInput.title = err.message;
+      setTimeout(loadStations, 10000);
+    }
+  }
+
+  function renderResults() {
+    const query = searchInput.value.trim().toLowerCase();
+    if (!query) { results.classList.remove('open'); results.innerHTML = ''; return; }
+
+    const matches = stations
+      .filter(s => s.name.toLowerCase().includes(query))
+      .sort((a, b) =>
+        Number(b.name.toLowerCase().startsWith(query)) - Number(a.name.toLowerCase().startsWith(query)) ||
+        a.name.localeCompare(b.name))
+      .slice(0, 8);
+
+    results.innerHTML = matches.length
+      ? matches.map(s => `
+          <button type="button" class="st-result" data-id="${esc(s.id)}">
+            <span>${esc(s.name)}</span>
+            <small>${esc((s.lines || []).join(' · '))}</small>
+          </button>`).join('')
+      : '<div class="st-result-empty">No matching stations</div>';
+    results.classList.add('open');
+  }
+
+  searchInput.addEventListener('input', renderResults);
+  searchInput.addEventListener('focus', renderResults);
+  searchInput.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      searchInput.value = '';
+      renderResults();
+      searchInput.blur();
+    } else if (event.key === 'Enter') {
+      const first = results.querySelector('.st-result');
+      if (first) pickResult(first.dataset.id);
+    }
+  });
+
+  function pickResult(id) {
+    searchInput.value = '';
+    renderResults();
+    searchInput.blur();
+    openStation(id, { pan: true });
+  }
+
+  results.addEventListener('click', event => {
+    const button = event.target.closest('.st-result');
+    if (button) pickResult(button.dataset.id);
+  });
+
+  document.addEventListener('click', event => {
+    if (!searchBox.contains(event.target)) results.classList.remove('open');
+  });
+
+  // ---------- panel ----------
+
+  function setTab(tab) {
+    activeTab = tab;
+    panel.querySelectorAll('.st-tab').forEach(button =>
+      button.classList.toggle('active', button.dataset.tab === tab));
+    renderBody();
+  }
+
+  panel.querySelectorAll('.st-tab').forEach(button =>
+    button.addEventListener('click', () => setTab(button.dataset.tab)));
+
+  $('stClose').addEventListener('click', closeStation);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && openId && document.activeElement !== searchInput) closeStation();
+  });
+
+  function openStation(id, { pan = false } = {}) {
+    const known = stations.find(s => s.id === id);
+    if (!known) return;
+
+    openId = id;
+    detail = null;
+    requestSeq++;
+    expandedTrips.clear();
+    activeTab = 'trains';
+    panel.querySelectorAll('.st-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === 'trains'));
+
+    $('stName').textContent = known.name;
+    $('stLines').innerHTML = (known.lines || []).map(name => chip(name)).join('');
+    $('stAlertCount').hidden = true;
+    body.innerHTML = '<div class="st-empty">Loading station…</div>';
+    foot.textContent = '';
+    panel.hidden = false;
+    body.scrollTop = 0;
+
+    history.replaceState(null, '', `#station=${encodeURIComponent(id)}`);
+    highlightSelected();
+    if (pan) map.setView([known.latitude, known.longitude], Math.max(map.getZoom(), 14));
+
+    loadDetail(id);
+  }
+
+  function closeStation() {
+    openId = null;
+    detail = null;
+    requestSeq++;
+    expandedTrips.clear();
+    panel.hidden = true;
+    history.replaceState(null, '', location.pathname + location.search);
+    highlightSelected();
+  }
+
+  async function loadDetail(id) {
+    const seq = ++requestSeq;
+    try {
+      const response = await fetch(`/api/stations/${encodeURIComponent(id)}`, { cache: 'no-store' });
+      const data = await response.json().catch(() => ({}));
+      if (seq !== requestSeq || id !== openId) return;
+      if (!response.ok) throw new Error(data.message || `Server returned ${response.status}`);
+
+      detail = data;
+      render();
+    } catch (err) {
+      if (seq !== requestSeq || id !== openId) return;
+      if (detail) {
+        foot.textContent = `Couldn't refresh: ${err.message}`;
+      } else {
+        body.innerHTML = `<div class="st-empty error">${esc(err.message)}</div>`;
+      }
+    }
+  }
+
+  setInterval(() => {
+    if (openId && !document.hidden) loadDetail(openId);
+  }, POLL_MS);
+
+  // ---------- rendering ----------
+
+  function render() {
+    if (!detail) return;
+
+    $('stName').textContent = detail.station.name;
+    $('stLines').innerHTML = (detail.lines || [])
+      .map(line => chip(line.short_name, line.color, line.text_color)).join('');
+
+    const alertCount = (detail.alerts || []).filter(a => a.active).length;
+    const badge = $('stAlertCount');
+    badge.hidden = alertCount === 0;
+    badge.textContent = alertCount;
+
+    renderBody();
+
+    const rt = detail.realtime || {};
+    const problems = [rt.arrivals_error, rt.alerts_error].filter(Boolean);
+    foot.textContent = problems.length
+      ? problems.join(' · ')
+      : `Updated ${clock(rt.arrivals_updated_at || rt.server_time)} · Transport for NSW data`;
+    foot.classList.toggle('error', problems.length > 0);
+  }
+
+  function renderBody() {
+    if (!detail) return;
+    const scrollTop = body.scrollTop;
+
+    if (activeTab === 'trains') body.innerHTML = trainsHtml();
+    else if (activeTab === 'alerts') body.innerHTML = alertsHtml();
+    else body.innerHTML = infoHtml();
+
+    if (activeTab === 'trains') {
+      body.querySelectorAll('.st-train-wrap').forEach(wrap => {
+        const row = wrap.querySelector('[data-passing-toggle]');
+        if (!row || !expandedTrips.has(row.dataset.trip)) return;
+        wrap.classList.add('open');
+        row.setAttribute('aria-expanded', 'true');
+        const detailPanel = wrap.querySelector('.st-train-detail');
+        if (detailPanel) detailPanel.hidden = false;
+      });
+    }
+
+    body.scrollTop = scrollTop;
+  }
+
+  function trainsHtml() {
+    const arrivals = (detail.arrivals || []).map(a => ({ ...a, _kind: 'arrival' }));
+    const passing = (detail.passing || []).map(a => ({ ...a, _kind: 'passing' }));
+    const rows = arrivals.concat(passing).sort((a, b) => a.time - b.time);
+    const err = (detail.realtime || {}).arrivals_error;
+
+    if (!rows.length) {
+      return `<div class="st-empty">${err ? esc(err) : 'No upcoming trains in the live feed for this station.'}</div>`;
+    }
+
+    return rows.map(a => a._kind === 'passing' ? passingRow(a) : arrivalRow(a)).join('');
+  }
+
+  function arrivalRow(a) {
+    const delay = delayInfo(a.delay_seconds);
+    const vehicleId = tripVehicleIds.get(a.trip_id);
+    const meta = [
+      a.platform ? `Platform ${esc(a.platform)}` : null,
+      a.set_name && a.set_name !== 'Unknown'
+        ? `${esc(a.set_name)}${a.carriages ? ` · ${a.carriages} cars` : ''}` : null,
+      a.terminates ? 'Terminates here' : null
+    ].filter(Boolean).join(' · ');
+
+    return `
+      <div class="st-train ${a.cancelled ? 'cancelled' : ''}">
+        <div class="st-train-time">
+          <strong>${a.cancelled ? '—' : esc(due(a.due_seconds))}</strong>
+          <span>${esc(clock(a.time))}</span>
+        </div>
+        <div class="st-train-main">
+          <div class="st-train-top">
+            ${chip(a.route_name, a.route_color, a.route_text_color)}
+            <span class="st-dest">${esc(a.destination || 'Unknown destination')}</span>
+          </div>
+          <div class="st-train-meta">${meta || '&nbsp;'}</div>
+          <div class="st-train-status">
+            ${a.cancelled
+              ? '<span class="st-delay verylate">Cancelled</span>'
+              : `<span class="st-delay ${delay.cls}">${esc(delay.text)}</span>${
+                  a.delay_seconds ? `<span class="st-sched">sched. ${esc(clock(a.scheduled_time))}</span>` : ''}`}
+          </div>
+        </div>
+        ${vehicleId ? `<button type="button" class="st-track" data-vehicle="${esc(vehicleId)}">Track</button>` : ''}
+      </div>`;
+  }
+
+  function passingRow(a) {
+    const delay = delayInfo(a.delay_seconds);
+    const vehicleId = tripVehicleIds.get(a.trip_id);
+    const setLine = [
+      a.set_name && a.set_name !== 'Unknown' ? a.set_name : null,
+      a.category_name || null
+    ].filter(Boolean).join(' · ');
+    const points = a.calling_points || [];
+    const calls = points.map(p => `
+      <li class="${p.station_id === detail.station.id ? 'current' : ''}">
+        <span class="cp-time">${p.time ? esc(clock(p.time)) : '—'}</span>
+        <span class="cp-name">${esc(p.name)}</span>
+        ${p.platform ? `<span class="cp-plat">Plat ${esc(p.platform)}</span>` : ''}
+      </li>`).join('');
+
+    return `
+      <div class="st-train-wrap">
+        <div class="st-train st-passing" data-passing-toggle data-trip="${esc(a.trip_id)}" tabindex="0" role="button" aria-expanded="false">
+          <div class="st-train-time">
+            <strong>${esc(due(a.due_seconds))}</strong>
+            <span>${esc(clock(a.time))}</span>
+          </div>
+          <div class="st-train-main">
+            <div class="st-train-top">
+              ${chip(a.route_name, a.route_color, a.route_text_color)}
+              <span class="st-dest">${esc(a.destination || 'Unknown destination')}</span>
+              <span class="st-passing-tag">Passing</span>
+            </div>
+            <div class="st-train-meta">${esc(setLine || 'Non-revenue service')}</div>
+            <div class="st-train-status">
+              ${a.service_type ? `<span class="st-service">${esc(a.service_type)}</span>` : ''}
+              <span class="st-delay ${delay.cls}">${esc(delay.text)}</span>
+            </div>
+          </div>
+          <button type="button" class="st-expand" aria-label="Show calling points">⌄</button>
+        </div>
+        <div class="st-train-detail" hidden>
+          <div class="st-detail-row"><span>Set</span><span>${esc(a.category_name || a.set_name || 'Unknown')}</span></div>
+          <div class="st-detail-row"><span>Service</span><span>${esc(a.service_type || 'Non-revenue')}</span></div>
+          <div class="st-detail-row"><span>Runs</span><span>${esc(a.origin || '—')} → ${esc(a.terminus || a.destination || '—')}</span></div>
+          <div class="st-detail-row"><span>At ${esc(detail.station.name)}</span><span>${esc(clock(a.time))}${a.platform ? ` · Platform ${esc(a.platform)}` : ''}</span></div>
+          <div class="st-detail-title">Where it runs</div>
+          <ol class="st-calling">${calls || '<li><span class="cp-name">Calling pattern unavailable</span></li>'}</ol>
+          ${vehicleId ? `<button type="button" class="st-track st-track-wide" data-vehicle="${esc(vehicleId)}">Track on map</button>` : ''}
+        </div>
+      </div>`;
+  }
+
+  function alertsHtml() {
+    const alerts = detail.alerts || [];
+    const err = (detail.realtime || {}).alerts_error;
+
+    if (!alerts.length) {
+      return `<div class="st-empty">${err ? esc(err) : 'No current alerts for this station.'}</div>`;
+    }
+
+    const scopeLabel = {
+      station: 'This station',
+      mentioned: 'Mentions this station',
+      line: 'Line alert'
+    };
+
+    return alerts.map(a => {
+      const when = a.active
+        ? (a.ends_at ? `Until ${dateTime(a.ends_at)}` : 'Active now')
+        : `Starts ${dateTime(a.starts_at)}`;
+      const tags = [a.effect, a.cause].filter(Boolean).map(esc).join(' · ');
+      const link = a.url && /^https?:\/\//i.test(a.url)
+        ? `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">More information ↗</a>` : '';
+
+      return `
+        <article class="st-alert ${a.active ? '' : 'upcoming'}">
+          <div class="st-alert-tags">
+            <span class="st-scope ${esc(a.scope)}">${esc(scopeLabel[a.scope] || a.scope)}</span>
+            <span class="st-when">${esc(when)}</span>
+          </div>
+          <h3>${esc(a.header || 'Service alert')}</h3>
+          ${tags ? `<div class="st-alert-meta">${tags}</div>` : ''}
+          ${a.description ? `<p>${esc(a.description)}</p>` : ''}
+          ${link}
+        </article>`;
+    }).join('');
+  }
+
+  function infoHtml() {
+    const s = detail.station;
+    const access = s.accessible === true ? ['ok', '♿ Step-free access'] :
+      s.accessible === false ? ['no', 'Not step-free'] : ['unknown', 'Accessibility not listed'];
+
+    const platforms = (s.platforms || []).map(p => `
+      <div class="st-platform">
+        <span>${p.label ? `Platform ${esc(p.label)}` : esc(p.stop_id)}</span>
+        <span class="st-access ${p.accessible === true ? 'ok' : p.accessible === false ? 'no' : 'unknown'}">
+          ${p.accessible === true ? '♿ Accessible' : p.accessible === false ? 'Not accessible' : '—'}
+        </span>
+      </div>`).join('');
+
+    const lines = (detail.lines || []).map(line => `
+      <div class="st-line-row">
+        ${chip(line.short_name, line.color, line.text_color)}
+        <span>${esc(line.long_name || '')}</span>
+      </div>`).join('');
+
+    return `
+      <section class="st-section">
+        <div class="st-section-title">ACCESS</div>
+        <div class="st-access big ${access[0]}">${access[1]}</div>
+      </section>
+      <section class="st-section">
+        <div class="st-section-title">PLATFORMS</div>
+        ${platforms || '<div class="st-empty small">No platform data.</div>'}
+      </section>
+      <section class="st-section">
+        <div class="st-section-title">LINES STOPPING HERE</div>
+        ${lines || '<div class="st-empty small">No line data.</div>'}
+      </section>
+      <section class="st-section">
+        <div class="st-section-title">DETAILS</div>
+        <div class="st-kv"><span>Station ID</span><span>${esc(s.id)}</span></div>
+        <div class="st-kv"><span>Location</span><span>${s.latitude != null ? `${s.latitude.toFixed(5)}, ${s.longitude.toFixed(5)}` : '—'}</span></div>
+      </section>`;
+  }
+
+  body.addEventListener('click', event => {
+    const toggle = event.target.closest('[data-passing-toggle]');
+    if (toggle && !event.target.closest('.st-track')) {
+      const wrap = toggle.closest('.st-train-wrap');
+      const panel = wrap.querySelector('.st-train-detail');
+      const open = panel.hidden;
+      panel.hidden = !open;
+      wrap.classList.toggle('open', open);
+      toggle.setAttribute('aria-expanded', String(open));
+      if (toggle.dataset.trip) {
+        if (open) expandedTrips.add(toggle.dataset.trip);
+        else expandedTrips.delete(toggle.dataset.trip);
+      }
+      return;
+    }
+
+    const button = event.target.closest('.st-track');
+    if (!button) return;
+
+    const id = button.dataset.vehicle;
+    const marker = markers.get(id);
+    if (!marker || !map.hasLayer(marker)) {
+      showToast('That train is hidden by your current filter or not on the map.');
+      return;
+    }
+    selectVehicle(id);
+  });
+
+  body.addEventListener('keydown', event => {
+    const toggle = event.target.closest('[data-passing-toggle]');
+    if (!toggle) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      toggle.click();
+    }
+  });
+
+  map.on('zoomend', syncStationLayer);
+  window.addEventListener('hashchange', () => {
+    const id = new URLSearchParams(location.hash.slice(1)).get('station');
+    if (id && id !== openId && stations.some(s => s.id === id)) openStation(id, { pan: true });
+  });
+
+  searchInput.disabled = true;
+  searchInput.placeholder = 'Loading stations…';
+  loadStations();
+})();
