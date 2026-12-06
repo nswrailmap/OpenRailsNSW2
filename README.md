@@ -64,3 +64,7 @@ OpenRailsNSW is an independent project and is not affiliated with Transport for 
 ## Licence
 
 Check the repository's licence file for permitted use and redistribution.
+
+
+
+<sup><sub>yes this is vibe coded lmao</sub></sup>
