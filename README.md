@@ -1,6 +1,6 @@
 # 🚆 OpenRailsNSW
 
-[![Version](https://img.shields.io/badge/version-0.4.0--alpha-orange?style=flat-square)](https://github.com/tx-bers/OpenRailsNSW)
+[![Version](https://img.shields.io/badge/version-0.5.1--alpha-orange?style=flat-square)](https://github.com/tx-bers/OpenRailsNSW)
 [![Status](https://img.shields.io/badge/status-alpha-orange?style=flat-square)](#project-status)
 [![GitHub stars](https://img.shields.io/github/stars/tx-bers/OpenRailsNSW?style=flat-square&logo=github)](https://github.com/tx-bers/OpenRailsNSW/stargazers)
 [![Forks](https://img.shields.io/github/forks/tx-bers/OpenRailsNSW?style=flat-square&logo=github)](https://github.com/tx-bers/OpenRailsNSW/forks)
@@ -35,11 +35,23 @@ OpenRailsNSW is a web-based railway tracking platform that displays live Sydney 
 
 ## Project status
 
-**Alpha 0.4.0** — early but usable. The live map, station pages, alerts and
+**Alpha 0.5.1** — early but usable. The live map, station pages, alerts and
 rare-train spotting all work. Heritage and rare-event banners with AI summaries
 are included, with a settings page, bring-your-own AI keys and Telegram-only
 event moderation. Expect rough edges and breaking changes while the project is
 in alpha.
+
+## Changelog
+
+Latest release: **0.5.1-alpha** (7 December 2026)
+
+- Bring-your-own AI provider settings for OpenAI, Gemini, OpenRouter and custom endpoints
+- AI model suggestions, saved provider preferences and a connection tester
+- UX theming picker with CityRail and Material 3 marked as coming soon
+- Event moderation moved fully to Telegram; the admin API is now server-only
+- Changelog added to the website settings page and this repository
+
+See [CHANGELOG.md](CHANGELOG.md) for the full release history.
 
 
 # ToDo list for ORNSW
@@ -194,6 +206,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 ## Project Documentation
 
 - [API Documentation](API.md)
+- [Changelog](CHANGELOG.md)
 - [Contribution Guidelines](CONTRIBUTING.md)
 - [AI Project Information](llms.txt)
 

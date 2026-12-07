@@ -54,7 +54,7 @@ ALERT_REFRESH_SECONDS = max(30, int(os.getenv("ALERT_REFRESH_SECONDS", "60")))
 STATIC_RETRY_SECONDS = 300
 UPCOMING_ALERT_WINDOW = 72 * 3600
 
-APP_VERSION = "0.4.0-alpha"
+APP_VERSION = "0.5.1-alpha"
 BASE_DIR = Path(__file__).resolve().parent
 ANALYTICS_DB = Path(os.getenv("ANALYTICS_DB", BASE_DIR / "data" / "analytics.db"))
 
@@ -112,7 +112,7 @@ _last_fetch = 0
 
 
 def _headers():
-    headers = {"User-Agent": "OpenRailsNSW/1.0"}
+    headers = {"User-Agent": f"OpenRailsNSW/{APP_VERSION}"}
     if API_KEY:
         headers[API_KEY_HEADER] = f"{API_KEY_PREFIX}{API_KEY}"
     return headers
@@ -1685,7 +1685,7 @@ def _fetch_article(url):
             url,
             headers={
                 "User-Agent": (
-                    "Mozilla/5.0 (compatible; OpenRailsNSW/0.3; "
+                    f"Mozilla/5.0 (compatible; OpenRailsNSW/{APP_VERSION}; "
                     "+https://github.com/tx-bers/OpenRailsNSW)"
                 )
             },

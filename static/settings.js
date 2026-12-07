@@ -311,7 +311,7 @@
     .then((response) => response.ok ? response.json() : null)
     .then((data) => {
       if (!data) return;
-      $('aboutVersion').textContent = 'v' + (data.version || '0.4.0-alpha');
+      $('aboutVersion').textContent = 'v' + (data.version || '0.5.1-alpha');
       const visitors = Number(data.visitors || 0);
       $('aboutVisitors').textContent = visitors.toLocaleString() + ' ' + (visitors === 1 ? 'visitor' : 'visitors');
     })
