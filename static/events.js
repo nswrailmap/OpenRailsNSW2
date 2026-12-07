@@ -80,6 +80,11 @@
     return base;
   }
 
+  function syncMapSize() {
+    // The ticker changes the workspace height; Leaflet caches its container size.
+    window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+  }
+
   function renderTicker() {
     const settings = readSettings();
     const hidden = sessionStorage.getItem(TICKER_HIDDEN_KEY) === '1';
@@ -88,7 +93,9 @@
 
     if (!events.length || settings.ticker === false || hidden) {
       ticker.hidden = true;
+      const changed = document.body.classList.contains('has-ticker');
       document.body.classList.remove('has-ticker');
+      if (changed) syncMapSize();
       return;
     }
 
@@ -120,7 +127,10 @@
     }
 
     ticker.hidden = false;
-    document.body.classList.add('has-ticker');
+    if (!document.body.classList.contains('has-ticker')) {
+      document.body.classList.add('has-ticker');
+      syncMapSize();
+    }
   }
 
   function hideTicker() {
@@ -129,6 +139,7 @@
     } catch (err) {}
     ticker.hidden = true;
     document.body.classList.remove('has-ticker');
+    syncMapSize();
   }
 
   if ($('tickerHide')) {
