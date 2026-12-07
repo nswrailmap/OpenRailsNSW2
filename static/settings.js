@@ -31,6 +31,17 @@
     custom: ''
   };
 
+  const AI_MODEL_OPTIONS = {
+    openai: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4.1', 'o4-mini'],
+    gemini: ['gemini-flash-lite-latest', 'gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-1.5-pro'],
+    openrouter: [
+      'meta-llama/llama-3.3-70b-instruct:free',
+      'google/gemini-2.0-flash-001',
+      'anthropic/claude-3.5-sonnet'
+    ],
+    custom: []
+  };
+
   const AI_LABELS = {
     openai: 'OpenAI',
     gemini: 'Gemini',
@@ -193,6 +204,14 @@
     aiKey.value = ai.key || '';
     aiRemember.checked = !!ai.remember;
     $('aiBaseRow').hidden = ai.provider !== 'custom';
+    syncModelOptions(ai.provider);
+  }
+
+  function syncModelOptions(provider) {
+    const list = $('aiModelList');
+    list.innerHTML = (AI_MODEL_OPTIONS[provider] || [])
+      .map((model) => `<option value="${model}"></option>`)
+      .join('');
   }
 
   function saveAI() {
@@ -219,6 +238,7 @@
     }
     aiModel.placeholder = AI_MODELS[nextProvider] || 'model-name';
     $('aiBaseRow').hidden = nextProvider !== 'custom';
+    syncModelOptions(nextProvider);
     aiResult.hidden = true;
     saveAI();
   });
@@ -311,6 +331,8 @@
     syncControls();
     aiProvider.value = AI_DEFAULTS.provider;
     aiModel.value = AI_DEFAULTS.model;
+    aiModel.placeholder = AI_MODELS[AI_DEFAULTS.provider];
+    syncModelOptions(AI_DEFAULTS.provider);
     aiBaseUrl.value = '';
     aiKey.value = '';
     aiRemember.checked = false;

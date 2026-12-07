@@ -187,9 +187,10 @@
       <div class="setting-row">
         <div class="setting-label">
           <strong>Model</strong>
-          <span>The model used for summaries and AI features.</span>
+          <span>Pick a common model or type any model name.</span>
         </div>
-        <input id="aiModel" class="settings-input setting-control" type="text" placeholder="gpt-4o-mini" autocomplete="off" spellcheck="false">
+        <input id="aiModel" class="settings-input setting-control" type="text" list="aiModelList" placeholder="gpt-4o-mini" autocomplete="off" spellcheck="false">
+        <datalist id="aiModelList"></datalist>
       </div>
 
       <div class="field-row">
