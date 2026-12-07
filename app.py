@@ -5,14 +5,20 @@ import time
 import csv
 import io
 import hashlib
+import html
+import ipaddress
+import json
 import secrets
+import socket
 import sqlite3
 import threading
 import zipfile
 from array import array
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 import requests
@@ -48,9 +54,20 @@ ALERT_REFRESH_SECONDS = max(30, int(os.getenv("ALERT_REFRESH_SECONDS", "60")))
 STATIC_RETRY_SECONDS = 300
 UPCOMING_ALERT_WINDOW = 72 * 3600
 
-APP_VERSION = "0.3.0-alpha"
+APP_VERSION = "0.4.0-alpha"
 BASE_DIR = Path(__file__).resolve().parent
 ANALYTICS_DB = Path(os.getenv("ANALYTICS_DB", BASE_DIR / "data" / "analytics.db"))
+
+# Heritage / rare-event submissions.
+EVENTS_DB = Path(os.getenv("EVENTS_DB", BASE_DIR / "data" / "events.db"))
+EVENTS_ADMIN_TOKEN = os.getenv("EVENTS_ADMIN_TOKEN", "").strip()
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:3b")
+ARTICLE_MAX_BYTES = 2_000_000
+ARTICLE_MAX_CHARS = 14_000
+EVENT_TEXT_LIMIT = 160
+KEY_TEST_WINDOW = 60
+KEY_TEST_MAX = 10
 
 # Non-revenue, special and regional services are "notable": they are the rare
 # sets (XPT, Xplorer, Hunter, Endeavour, V-set, engineering vehicles, empty
@@ -1374,6 +1391,654 @@ def analytics_stats():
 
 
 # ---------------------------------------------------------------------------
+# Heritage and rare events
+# ---------------------------------------------------------------------------
+
+_events_lock = threading.Lock()
+_events_ready = False
+
+
+def _events_connect():
+    conn = sqlite3.connect(EVENTS_DB, timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA busy_timeout=10000")
+    return conn
+
+
+def _ensure_events():
+    global _events_ready
+    if _events_ready:
+        return
+    with _events_lock:
+        if _events_ready:
+            return
+        EVENTS_DB.parent.mkdir(parents=True, exist_ok=True)
+        conn = _events_connect()
+        try:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title TEXT NOT NULL,
+                    banner TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    url TEXT NOT NULL,
+                    category TEXT NOT NULL DEFAULT 'event',
+                    source TEXT,
+                    image_url TEXT,
+                    location TEXT,
+                    date_text TEXT,
+                    starts_at INTEGER,
+                    ends_at INTEGER,
+                    status TEXT NOT NULL DEFAULT 'draft',
+                    ai INTEGER NOT NULL DEFAULT 0,
+                    created_at INTEGER NOT NULL,
+                    published_at INTEGER,
+                    created_by TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_events_status
+                    ON events(status, published_at);
+                """
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        _events_ready = True
+
+
+def _event_dict(row):
+    if row is None:
+        return None
+    data = {key: row[key] for key in row.keys()}
+    data["ai"] = bool(data.get("ai"))
+    return data
+
+
+def _get_event(event_id):
+    _ensure_events()
+    with _events_lock:
+        conn = _events_connect()
+        try:
+            row = conn.execute(
+                "SELECT * FROM events WHERE id = ?", (event_id,)
+            ).fetchone()
+        finally:
+            conn.close()
+    return _event_dict(row)
+
+
+def _list_events(status=None, limit=50):
+    _ensure_events()
+    sql = "SELECT * FROM events"
+    params = []
+    if status:
+        sql += " WHERE status = ?"
+        params.append(status)
+    sql += " ORDER BY COALESCE(published_at, created_at) DESC, id DESC LIMIT ?"
+    params.append(limit)
+    with _events_lock:
+        conn = _events_connect()
+        try:
+            rows = conn.execute(sql, params).fetchall()
+        finally:
+            conn.close()
+    return [_event_dict(row) for row in rows]
+
+
+def _create_event(fields, status="draft", created_by="admin"):
+    _ensure_events()
+    now = int(time.time())
+    published_at = now if status == "published" else None
+
+    def _stamp(value):
+        try:
+            return int(value) if value not in (None, "") else None
+        except (TypeError, ValueError):
+            return None
+
+    with _events_lock:
+        conn = _events_connect()
+        try:
+            cur = conn.execute(
+                """
+                INSERT INTO events(
+                    title, banner, summary, url, category, source, image_url,
+                    location, date_text, starts_at, ends_at, status, ai,
+                    created_at, published_at, created_by
+                ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    fields["title"],
+                    fields["banner"],
+                    fields["summary"],
+                    fields["url"],
+                    fields.get("category", "event"),
+                    fields.get("source"),
+                    fields.get("image_url"),
+                    fields.get("location"),
+                    fields.get("date_text"),
+                    _stamp(fields.get("starts_at")),
+                    _stamp(fields.get("ends_at")),
+                    status,
+                    1 if fields.get("ai") else 0,
+                    now,
+                    published_at,
+                    created_by,
+                ),
+            )
+            conn.commit()
+            event_id = cur.lastrowid
+        finally:
+            conn.close()
+    return _get_event(event_id)
+
+
+def _set_event_status(event_id, status):
+    _ensure_events()
+    published_at = int(time.time()) if status == "published" else None
+    with _events_lock:
+        conn = _events_connect()
+        try:
+            if status == "published":
+                cur = conn.execute(
+                    "UPDATE events SET status = ?, published_at = ? WHERE id = ?",
+                    (status, published_at, event_id),
+                )
+            else:
+                cur = conn.execute(
+                    "UPDATE events SET status = ? WHERE id = ?",
+                    (status, event_id),
+                )
+            conn.commit()
+            changed = cur.rowcount
+        finally:
+            conn.close()
+    return _get_event(event_id) if changed else None
+
+
+def _update_event(event_id, updates):
+    _ensure_events()
+    allowed = {"title", "banner", "summary", "category", "location", "date_text"}
+    updates = {key: value for key, value in updates.items() if key in allowed}
+    if not updates:
+        return _get_event(event_id)
+    assignments = ", ".join(f"{key} = ?" for key in updates)
+    with _events_lock:
+        conn = _events_connect()
+        try:
+            cur = conn.execute(
+                f"UPDATE events SET {assignments} WHERE id = ?",
+                (*updates.values(), event_id),
+            )
+            conn.commit()
+            changed = cur.rowcount
+        finally:
+            conn.close()
+    return _get_event(event_id) if changed else None
+
+
+def _delete_event(event_id):
+    _ensure_events()
+    with _events_lock:
+        conn = _events_connect()
+        try:
+            cur = conn.execute("DELETE FROM events WHERE id = ?", (event_id,))
+            conn.commit()
+            changed = cur.rowcount
+        finally:
+            conn.close()
+    return bool(changed)
+
+
+class _ArticleParser(HTMLParser):
+    SKIP = {"script", "style", "noscript", "svg", "form", "nav", "footer", "aside"}
+    MAIN = {"article", "main"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.skip = 0
+        self.main_depth = 0
+        self.in_title = False
+        self.title_parts = []
+        self.meta = {}
+        self.all_parts = []
+        self.main_parts = []
+        self.image_url = None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag in self.SKIP:
+            self.skip += 1
+        if tag in self.MAIN:
+            if self.main_depth == 0:
+                self.main_parts = []
+            self.main_depth += 1
+        if tag == "title":
+            self.in_title = True
+        elif tag == "meta":
+            name = (attrs.get("name") or attrs.get("property") or "").lower()
+            if name in ("description", "og:description", "twitter:description", "og:title"):
+                self.meta[name] = attrs.get("content", "")
+            if name in ("og:image", "twitter:image") and attrs.get("content"):
+                self.image_url = attrs["content"]
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP and self.skip:
+            self.skip -= 1
+        if tag in self.MAIN and self.main_depth:
+            self.main_depth -= 1
+        if tag == "title":
+            self.in_title = False
+
+    def handle_data(self, data):
+        if self.skip:
+            return
+        if self.in_title:
+            self.title_parts.append(data)
+            return
+        text = " ".join(data.split())
+        if text:
+            self.all_parts.append(text)
+            if self.main_depth:
+                self.main_parts.append(text)
+
+
+def _validate_fetch_url(url):
+    if not url or len(url) > 2048:
+        raise ValueError("Enter a valid http or https link.")
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("Only http and https links are supported.")
+    try:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError as exc:
+        raise ValueError("That link has an invalid port.") from exc
+    try:
+        infos = socket.getaddrinfo(
+            parsed.hostname, port, type=socket.SOCK_STREAM
+        )
+    except socket.gaierror as exc:
+        raise ValueError(f"Could not resolve {parsed.hostname}.") from exc
+    for info in infos:
+        raw = info[4][0].split("%")[0]
+        address = ipaddress.ip_address(raw)
+        if (address.is_private or address.is_loopback or address.is_link_local
+                or address.is_multicast or address.is_reserved
+                or address.is_unspecified):
+            raise ValueError("Private and local addresses are not allowed.")
+    return parsed
+
+
+def _fetch_article(url):
+    _validate_fetch_url(url)
+    try:
+        response = requests.get(
+            url,
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (compatible; OpenRailsNSW/0.3; "
+                    "+https://github.com/tx-bers/OpenRailsNSW)"
+                )
+            },
+            timeout=25,
+            stream=True,
+        )
+        response.raise_for_status()
+    except requests.RequestException as exc:
+        raise ValueError(f"Could not fetch that link: {exc}") from exc
+
+    _validate_fetch_url(response.url)
+
+    chunks = []
+    total = 0
+    for chunk in response.iter_content(65536):
+        total += len(chunk)
+        if total > ARTICLE_MAX_BYTES:
+            break
+        chunks.append(chunk)
+
+    raw = b"".join(chunks)
+    encoding = response.encoding or "utf-8"
+    try:
+        page = raw.decode(encoding, errors="replace")
+    except LookupError:
+        page = raw.decode("utf-8", errors="replace")
+
+    parser = _ArticleParser()
+    parser.feed(page)
+    main_text = "\n".join(parser.main_parts)
+    all_text = "\n".join(parser.all_parts)
+    text = main_text if len(main_text) > 400 else all_text
+
+    lines = []
+    seen = set()
+    for line in text.splitlines():
+        line = " ".join(line.split())
+        if len(line) < 3 or line in seen:
+            continue
+        seen.add(line)
+        lines.append(line)
+    text = "\n".join(lines)[:ARTICLE_MAX_CHARS]
+
+    if not text:
+        raise ValueError("That page did not contain readable text.")
+
+    title = " ".join(parser.title_parts).strip()
+    description = (
+        parser.meta.get("og:description")
+        or parser.meta.get("description")
+        or parser.meta.get("twitter:description")
+        or ""
+    )
+    return {
+        "url": response.url,
+        "title": title,
+        "description": description,
+        "text": text,
+        "image_url": parser.image_url,
+        "source": urlparse(response.url).netloc.replace("www.", ""),
+    }
+
+
+def _json_object(text):
+    if not text:
+        return None
+    text = text.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```[a-zA-Z]*\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+    start = text.find("{")
+    end = text.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        value = json.loads(text[start:end + 1])
+    except json.JSONDecodeError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _ollama_summary(prompt):
+    response = requests.post(
+        f"{OLLAMA_URL}/api/generate",
+        json={
+            "model": OLLAMA_MODEL,
+            "prompt": prompt,
+            "stream": False,
+            "format": "json",
+            "options": {"num_predict": 260, "temperature": 0.3},
+        },
+        timeout=90,
+    )
+    response.raise_for_status()
+    return response.json().get("response", "")
+
+
+def _gemini_summary(prompt):
+    key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not key:
+        return None
+    model = os.getenv("GEMINI_MODEL", "gemini-flash-lite-latest").strip()
+    response = requests.post(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        params={"key": key},
+        json={
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "response_mime_type": "application/json",
+                "temperature": 0.3,
+                "maxOutputTokens": 500,
+            },
+        },
+        timeout=45,
+    )
+    if response.status_code != 200:
+        return None
+    try:
+        return response.json()["candidates"][0]["content"]["parts"][0]["text"]
+    except (KeyError, IndexError, TypeError):
+        return None
+
+
+def _openai_summary(base_url, key, model, prompt):
+    if not key:
+        return None
+    response = requests.post(
+        base_url.rstrip("/") + "/chat/completions",
+        headers={"Authorization": f"Bearer {key}"},
+        json={
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.3,
+            "max_tokens": 500,
+        },
+        timeout=45,
+    )
+    if response.status_code != 200:
+        return None
+    try:
+        return response.json()["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        return None
+
+
+def _clean(value, limit):
+    return " ".join(str(value or "").split())[:limit].strip()
+
+
+_NOTABLE_TRAINS = (
+    (r"\bV sets?\b", "V set"),
+    (r"\bS sets?\b", "S set"),
+    (r"\bK sets?\b", "K set"),
+    (r"\bC sets?\b", "C set"),
+    (r"\bRed Rattler\b", "Red Rattler"),
+    (r"\bBlue Goose\b", "Blue Goose"),
+    (r"\bsteam locomotives?\b", "steam locomotive"),
+    (r"\bheritage electric trains?\b", "heritage electric trains"),
+)
+
+
+def _notable_trains(text):
+    found = []
+    for pattern, label in _NOTABLE_TRAINS:
+        if re.search(pattern, text, re.I) and label not in found:
+            found.append(label)
+    if "V set" in found and "Blue Goose" in found:
+        found.remove("V set")
+        found[found.index("Blue Goose")] = "V set 'Blue Goose'"
+    elif "Blue Goose" in found:
+        found[found.index("Blue Goose")] = "V set 'Blue Goose'"
+    if (
+        re.search(
+            r"V set[^.]{0,80}since (its )?retirement"
+            r"|since (its )?retirement[^.]{0,80}V set",
+            text,
+            re.I,
+        )
+        and "V set 'Blue Goose'" in found
+    ):
+        found[found.index("V set 'Blue Goose'")] = (
+            "V set 'Blue Goose' first run since retirement"
+        )
+    return found
+
+
+def _normalise_event(data, article, ai):
+    def mention_key(label):
+        return label.split("'")[0].strip().lower()
+
+    title = (
+        _clean(data.get("title"), 120)
+        or _clean(article.get("title"), 120)
+        or "Rail event"
+    )
+    title = re.sub(
+        r"\s*[|–—]\s*Transport for NSW.*$", "", title, flags=re.I
+    ).strip()
+    summary = (
+        _clean(data.get("summary"), 600)
+        or _clean(article.get("description"), 600)
+        or _clean(article.get("text"), 320)
+    )
+    banner = _clean(data.get("banner"), EVENT_TEXT_LIMIT)
+    if not banner:
+        banner = f"{title}. {summary}"[:EVENT_TEXT_LIMIT].strip()
+
+    # Small local models often miss the most interesting detail. If the article
+    # names heritage trains, guarantee they appear in the banner and summary.
+    notable = _notable_trains(article.get("text", ""))
+    if notable and not all(
+        mention_key(item) in banner.lower() for item in notable
+    ):
+        parts = [title, ", ".join(notable)]
+        date_text = _clean(data.get("date_text"), 120)
+        location = _clean(data.get("location"), 120)
+        if date_text:
+            parts.append(date_text)
+        if location:
+            parts.append(location)
+        banner = " · ".join(parts)[:EVENT_TEXT_LIMIT].strip()
+
+    missing = [
+        item for item in notable
+        if mention_key(item) not in summary.lower()
+    ]
+    if missing:
+        summary = (
+            summary.rstrip() + " Heritage trains include " + ", ".join(missing) + "."
+        )[:600]
+
+    category = _clean(data.get("category"), 20).lower()
+    if category not in ("heritage", "rare", "event"):
+        category = "heritage"
+    if category == "event" and (
+        notable
+        or re.search(
+            r"heritage|centenary|anniversary|vintage train|rail history",
+            article.get("text", ""),
+            re.I,
+        )
+    ):
+        category = "heritage"
+    return {
+        "title": title,
+        "banner": banner,
+        "summary": summary,
+        "url": article["url"],
+        "category": category,
+        "source": article.get("source"),
+        "image_url": article.get("image_url"),
+        "location": _clean(data.get("location"), 120),
+        "date_text": _clean(data.get("date_text"), 120),
+        "ai": ai,
+    }
+
+
+def _summarise_article(article):
+    prompt = f"""You write short notices for a live Sydney train map.
+
+Summarise the article below for a heritage or rare-train event. Reply with strict JSON only:
+{{"title": "...", "banner": "...", "summary": "...", "category": "heritage|rare|event", "location": "...", "date_text": "..."}}
+
+Rules:
+- "title": clear event title, max 80 characters. Remove any site-name suffix.
+- "banner": one scrolling-banner line, max 140 characters. Start with the event name, then the most interesting detail (named heritage/rare trains, dates, location).
+- "summary": two sentences, max 70 words. Include what, when and where.
+- If the article names specific trains or fleet types (for example V set, S set, steam locomotive, Red Rattler), include those names.
+- "location" and "date_text": copy facts from the article, or null.
+- Use only facts in the article. Do not invent train types, dates or locations.
+- If it is not a heritage or rare rail event, still summarise it and use category "event".
+
+Article title: {article.get('title', '')}
+Article description: {article.get('description', '')}
+Article URL: {article.get('url', '')}
+
+Article text:
+{article.get('text', '')}
+"""
+
+    providers = [
+        ("local", lambda: _ollama_summary(prompt)),
+        ("gemini", lambda: _gemini_summary(prompt)),
+        (
+            "groq",
+            lambda: _openai_summary(
+                "https://api.groq.com/openai/v1",
+                os.getenv("GROQ_API_KEY", "").strip(),
+                os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile").strip(),
+                prompt,
+            ),
+        ),
+        (
+            "openrouter",
+            lambda: _openai_summary(
+                "https://openrouter.ai/api/v1",
+                os.getenv("OPENROUTER_API_KEY", "").strip(),
+                os.getenv(
+                    "OPENROUTER_MODEL",
+                    "meta-llama/llama-3.3-70b-instruct:free",
+                ).strip(),
+                prompt,
+            ),
+        ),
+    ]
+
+    for name, call in providers:
+        try:
+            raw = call()
+        except Exception as exc:
+            print(f"Event summary provider {name} failed: {exc}")
+            continue
+        data = _json_object(raw)
+        if data and (data.get("title") or data.get("summary")):
+            print(f"Event summary generated with {name}")
+            return _normalise_event(data, article, ai=True)
+
+    print("Event summary fell back to page metadata")
+    return _normalise_event({}, article, ai=False)
+
+
+def _admin_required():
+    if not EVENTS_ADMIN_TOKEN:
+        return jsonify({
+            "status": "unavailable",
+            "message": "Event admin is not configured. Set EVENTS_ADMIN_TOKEN in .env.",
+        }), 503
+    supplied = request.headers.get("X-Admin-Token", "").strip()
+    if not supplied:
+        auth = request.headers.get("Authorization", "")
+        if auth.lower().startswith("bearer "):
+            supplied = auth[7:].strip()
+    if not secrets.compare_digest(supplied, EVENTS_ADMIN_TOKEN):
+        return jsonify({
+            "status": "unauthorised",
+            "message": "A valid admin token is required.",
+        }), 401
+    return None
+
+
+_key_test_hits = {}
+_key_test_lock = threading.Lock()
+
+
+def _key_test_allowed(ip):
+    now = time.time()
+    with _key_test_lock:
+        hits = [
+            stamp for stamp in _key_test_hits.get(ip, [])
+            if now - stamp < KEY_TEST_WINDOW
+        ]
+        if len(hits) >= KEY_TEST_MAX:
+            _key_test_hits[ip] = hits
+            return False
+        hits.append(now)
+        _key_test_hits[ip] = hits
+        return True
+
+
+# ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
 
@@ -1389,6 +2054,11 @@ def _count_page_view():
 @app.get("/")
 def index():
     return send_from_directory("static", "index.html")
+
+
+@app.get("/settings")
+def settings_page():
+    return send_from_directory("static", "settings.html")
 
 
 @app.get("/api/vehicles")
@@ -1442,6 +2112,247 @@ def stats_badge():
     })
     response.headers["Cache-Control"] = "public, max-age=300"
     return response
+
+
+@app.get("/api/events")
+def events():
+    now = int(time.time())
+    items = [
+        event for event in _list_events("published", limit=20)
+        if not event.get("ends_at") or event["ends_at"] >= now - 3600
+    ]
+    public = [
+        {
+            key: event[key]
+            for key in (
+                "id", "title", "banner", "summary", "url", "category",
+                "source", "image_url", "location", "date_text",
+                "published_at", "starts_at", "ends_at",
+            )
+        }
+        for event in items[:10]
+    ]
+    response = jsonify({
+        "events": public,
+        "count": len(public),
+        "server_time": now,
+    })
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/api/events/admin")
+def events_admin():
+    denied = _admin_required()
+    if denied:
+        return denied
+    items = _list_events(limit=100)
+    response = jsonify({"events": items, "count": len(items)})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.post("/api/events/draft")
+def event_draft():
+    denied = _admin_required()
+    if denied:
+        return denied
+
+    payload = request.get_json(silent=True) or {}
+    url = str(payload.get("url") or "").strip()
+    if not url:
+        return jsonify({
+            "status": "error",
+            "message": "A link is required.",
+        }), 400
+
+    try:
+        article = _fetch_article(url)
+        fields = _summarise_article(article)
+    except ValueError as exc:
+        return jsonify({"status": "error", "message": str(exc)}), 400
+    except Exception as exc:
+        print(f"Event draft failed: {exc}")
+        return jsonify({
+            "status": "error",
+            "message": "Could not summarise that link.",
+        }), 502
+
+    event = _create_event(fields, status="draft", created_by="admin")
+    return jsonify({"event": event}), 201
+
+
+@app.post("/api/events")
+def event_create():
+    denied = _admin_required()
+    if denied:
+        return denied
+
+    payload = request.get_json(silent=True) or {}
+    title = _clean(payload.get("title"), 120)
+    summary = _clean(payload.get("summary"), 600)
+    url = str(payload.get("url") or "").strip()
+    if not title or not summary or not url:
+        return jsonify({
+            "status": "error",
+            "message": "title, summary and url are required.",
+        }), 400
+    try:
+        _validate_fetch_url(url)
+    except ValueError as exc:
+        return jsonify({"status": "error", "message": str(exc)}), 400
+
+    banner = _clean(payload.get("banner"), EVENT_TEXT_LIMIT)
+    fields = {
+        "title": title,
+        "banner": banner or f"{title}. {summary}"[:EVENT_TEXT_LIMIT],
+        "summary": summary,
+        "url": url,
+        "category": _clean(payload.get("category"), 20).lower() or "event",
+        "source": _clean(payload.get("source"), 120),
+        "image_url": payload.get("image_url"),
+        "location": _clean(payload.get("location"), 120),
+        "date_text": _clean(payload.get("date_text"), 120),
+        "starts_at": payload.get("starts_at"),
+        "ends_at": payload.get("ends_at"),
+        "ai": bool(payload.get("ai")),
+    }
+    status = "published" if payload.get("status") == "published" else "draft"
+    event = _create_event(fields, status=status, created_by="manual")
+    return jsonify({"event": event}), 201
+
+
+@app.post("/api/events/<int:event_id>/publish")
+def event_publish(event_id):
+    denied = _admin_required()
+    if denied:
+        return denied
+    event = _set_event_status(event_id, "published")
+    if not event:
+        return jsonify({
+            "status": "not_found",
+            "message": "Unknown event.",
+        }), 404
+    return jsonify({"event": event})
+
+
+@app.post("/api/events/<int:event_id>/archive")
+def event_archive(event_id):
+    denied = _admin_required()
+    if denied:
+        return denied
+    event = _set_event_status(event_id, "archived")
+    if not event:
+        return jsonify({
+            "status": "not_found",
+            "message": "Unknown event.",
+        }), 404
+    return jsonify({"event": event})
+
+
+@app.patch("/api/events/<int:event_id>")
+def event_update(event_id):
+    denied = _admin_required()
+    if denied:
+        return denied
+
+    payload = request.get_json(silent=True) or {}
+    updates = {}
+    for field, limit in (
+        ("title", 120),
+        ("banner", EVENT_TEXT_LIMIT),
+        ("summary", 600),
+        ("category", 20),
+        ("location", 120),
+        ("date_text", 120),
+    ):
+        if field in payload:
+            value = _clean(payload.get(field), limit)
+            if field in ("title", "banner", "summary") and not value:
+                continue
+            updates[field] = value
+    if "category" in updates and updates["category"] not in ("heritage", "rare", "event"):
+        updates["category"] = "event"
+
+    if not updates:
+        return jsonify({
+            "status": "error",
+            "message": "No editable fields were supplied.",
+        }), 400
+
+    event = _update_event(event_id, updates)
+    if not event:
+        return jsonify({
+            "status": "not_found",
+            "message": "Unknown event.",
+        }), 404
+    return jsonify({"event": event})
+
+
+@app.delete("/api/events/<int:event_id>")
+def event_delete(event_id):
+    denied = _admin_required()
+    if denied:
+        return denied
+    if not _delete_event(event_id):
+        return jsonify({
+            "status": "not_found",
+            "message": "Unknown event.",
+        }), 404
+    return jsonify({"status": "deleted", "id": event_id})
+
+
+@app.post("/api/key/test")
+def key_test():
+    ip = _client_ip()
+    if not _key_test_allowed(ip):
+        return jsonify({
+            "ok": False,
+            "message": "Too many key tests. Try again in a minute.",
+        }), 429
+
+    payload = request.get_json(silent=True) or {}
+    key = str(payload.get("key") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9._\-]{8,200}", key):
+        return jsonify({
+            "ok": False,
+            "message": "That does not look like a valid API key.",
+        }), 400
+
+    headers = {"User-Agent": f"OpenRailsNSW/{APP_VERSION}"}
+    headers[API_KEY_HEADER] = f"{API_KEY_PREFIX}{key}"
+    try:
+        response = requests.get(
+            FEED_URL,
+            headers=headers,
+            timeout=min(REQUEST_TIMEOUT, 15),
+        )
+    except requests.RequestException as exc:
+        return jsonify({
+            "ok": False,
+            "message": f"Could not reach Transport for NSW: {exc}",
+        }), 502
+
+    if response.status_code == 200:
+        return jsonify({
+            "ok": True,
+            "message": "Key works — Transport for NSW accepted it.",
+            "status": 200,
+        })
+
+    message = {
+        401: "Transport for NSW rejected the key (401 Unauthorised).",
+        403: "Transport for NSW refused access to the feed (403 Forbidden).",
+        429: "The key is valid but is being rate-limited (429).",
+    }.get(
+        response.status_code,
+        f"Transport for NSW returned HTTP {response.status_code}.",
+    )
+    return jsonify({
+        "ok": False,
+        "message": message,
+        "status": response.status_code,
+    })
 
 
 @app.get("/api/stations")

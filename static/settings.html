@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings · OpenRailsNSW</title>
+  <script>
+    (function () {
+      try {
+        var saved = JSON.parse(localStorage.getItem('orails.settings') || '{}');
+        var theme = saved.theme || 'dark';
+        if (theme === 'system') {
+          theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        }
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.dataset.accent = saved.accent || 'lime';
+        document.documentElement.dataset.motion = saved.motion || 'normal';
+      } catch (err) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/settings.css">
+</head>
+<body class="settings-page">
+  <header class="topbar">
+    <a class="brand brand-link" href="/">
+      <div class="brand-icon">OR</div>
+      <div><div class="brand-name">OpenRails<span>NSW</span></div><div class="brand-sub">SYDNEY RAIL NETWORK</div></div>
+    </a>
+    <div class="topbar-right">
+      <span class="status-note">Settings are saved on this device</span>
+      <a class="settings-link settings-back" href="/" title="Back to map" aria-label="Back to map">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M19 12H5"></path><path d="M12 19l-7-7 7-7"></path>
+        </svg>
+      </a>
+    </div>
+  </header>
+
+  <main class="settings-wrap">
+    <div class="settings-head">
+      <div class="eyebrow">PREFERENCES</div>
+      <h1>Settings</h1>
+      <p>Personalise the map, check your Transport for NSW API key, and review heritage event submissions.</p>
+    </div>
+
+    <section class="settings-card" aria-labelledby="appearanceTitle">
+      <div class="settings-card-head">
+        <h2 id="appearanceTitle">Appearance</h2>
+        <span class="settings-card-note">Applies to every page on this device</span>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-label">
+          <strong>Theme</strong>
+          <span>Choose how the map chrome looks.</span>
+        </div>
+        <div class="segmented" id="themeChoice" role="radiogroup" aria-label="Theme">
+          <button type="button" data-theme-choice="dark" role="radio" aria-checked="false">Dark</button>
+          <button type="button" data-theme-choice="light" role="radio" aria-checked="false">Light</button>
+          <button type="button" data-theme-choice="system" role="radio" aria-checked="false">Auto</button>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-label">
+          <strong>Accent colour</strong>
+          <span>Highlights, ticks and event banners.</span>
+        </div>
+        <div class="swatches" id="accentChoice" role="radiogroup" aria-label="Accent colour">
+          <button type="button" class="swatch" data-accent-choice="lime" style="--swatch:#d8f36a" role="radio" aria-checked="false" aria-label="Lime"></button>
+          <button type="button" class="swatch" data-accent-choice="blue" style="--swatch:#6fc3ff" role="radio" aria-checked="false" aria-label="Blue"></button>
+          <button type="button" class="swatch" data-accent-choice="amber" style="--swatch:#f5c451" role="radio" aria-checked="false" aria-label="Amber"></button>
+          <button type="button" class="swatch" data-accent-choice="violet" style="--swatch:#c9a3ff" role="radio" aria-checked="false" aria-label="Violet"></button>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-label">
+          <strong>Heritage event banner</strong>
+          <span>Show the scrolling ticker at the top of the map.</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="tickerToggle" checked>
+          <span class="switch-track" aria-hidden="true"></span>
+        </label>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-label">
+          <strong>Open new events automatically</strong>
+          <span>Show the summary popup once for a new heritage event.</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="autoOpenToggle" checked>
+          <span class="switch-track" aria-hidden="true"></span>
+        </label>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-label">
+          <strong>Banner speed</strong>
+          <span>How quickly the event ticker scrolls.</span>
+        </div>
+        <select id="tickerSpeed" class="settings-select">
+          <option value="slow">Slow</option>
+          <option value="normal">Normal</option>
+          <option value="fast">Fast</option>
+        </select>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-label">
+          <strong>Motion</strong>
+          <span>Reduce animation for a calmer map.</span>
+        </div>
+        <select id="motionChoice" class="settings-select">
+          <option value="normal">Normal</option>
+          <option value="reduced">Reduced</option>
+        </select>
+      </div>
+    </section>
+
+    <section class="settings-card" aria-labelledby="keyTitle">
+      <div class="settings-card-head">
+        <h2 id="keyTitle">Transport for NSW API key</h2>
+        <span class="settings-card-note">Checked against the live feed</span>
+      </div>
+      <p class="settings-copy">
+        Paste your own Open Data API key to check that Transport for NSW accepts it. The key is sent to this server only to
+        make one test request. It is never stored on the server and never changes the site's default key.
+      </p>
+      <div class="field-row">
+        <input id="apiKeyInput" class="settings-input" type="password" placeholder="Your TfNSW API key" autocomplete="off" spellcheck="false">
+        <button id="apiKeyReveal" class="settings-btn ghost" type="button">Show</button>
+        <button id="apiKeyTest" class="settings-btn" type="button">Test key</button>
+      </div>
+      <label class="check-line">
+        <input type="checkbox" id="apiKeyRemember">
+        Remember this key on this device
+      </label>
+      <div id="apiKeyResult" class="result-line" hidden></div>
+    </section>
+
+    <section class="settings-card" aria-labelledby="eventsTitle">
+      <div class="settings-card-head">
+        <h2 id="eventsTitle">Heritage &amp; rare events</h2>
+        <span class="settings-card-note">Admin: review before publishing</span>
+      </div>
+      <p class="settings-copy">
+        Send a news or event link to have the local AI summarise it into a banner and popup. Nothing goes live until you
+        publish it. The same flow is available in Telegram with <code>/heritage</code>.
+      </p>
+
+      <div class="field-row">
+        <input id="adminToken" class="settings-input" type="password" placeholder="Admin token (EVENTS_ADMIN_TOKEN)" autocomplete="off" spellcheck="false">
+        <button id="adminReveal" class="settings-btn ghost" type="button">Show</button>
+      </div>
+      <label class="check-line">
+        <input type="checkbox" id="adminRemember">
+        Remember the admin token on this device
+      </label>
+
+      <div class="field-row submit-row">
+        <input id="eventLink" class="settings-input" type="url" placeholder="https://www.transport.nsw.gov.au/news-and-events/…" autocomplete="off" spellcheck="false">
+        <button id="eventDraftBtn" class="settings-btn" type="button">Summarise link</button>
+      </div>
+      <div id="draftStatus" class="result-line" hidden></div>
+
+      <div id="draftPreview" class="draft-preview" hidden>
+        <div class="draft-eyebrow">DRAFT SUMMARY <span id="draftAiBadge" class="draft-ai" hidden>AI</span></div>
+        <label class="draft-field">
+          <span>Title</span>
+          <input id="draftTitle" class="settings-input" type="text" maxlength="120">
+        </label>
+        <label class="draft-field">
+          <span>Banner text</span>
+          <input id="draftBanner" class="settings-input" type="text" maxlength="160">
+        </label>
+        <label class="draft-field">
+          <span>Popup summary</span>
+          <textarea id="draftSummary" class="settings-input" rows="3" maxlength="600"></textarea>
+        </label>
+        <div id="draftMeta" class="draft-meta"></div>
+        <div class="draft-actions">
+          <button id="draftPublish" class="settings-btn" type="button">Publish to banner</button>
+          <button id="draftDiscard" class="settings-btn danger" type="button">Discard</button>
+        </div>
+      </div>
+
+      <div class="events-head">
+        <strong>Recent submissions</strong>
+        <button id="refreshEvents" class="settings-btn ghost small" type="button">Refresh</button>
+      </div>
+      <div id="eventsList" class="events-list">
+        <div class="empty-note">Enter the admin token to load recent events.</div>
+      </div>
+    </section>
+
+    <section class="settings-card" aria-labelledby="aboutTitle">
+      <div class="settings-card-head">
+        <h2 id="aboutTitle">About</h2>
+      </div>
+      <div class="about-grid">
+        <div><span>Version</span><strong id="aboutVersion">v0.4.0-alpha</strong></div>
+        <div><span>Visitors</span><strong id="aboutVisitors">—</strong></div>
+        <div><span>Project</span><a href="https://github.com/tx-bers/OpenRailsNSW" target="_blank" rel="noopener noreferrer">GitHub ↗</a></div>
+        <div><span>API docs</span><a href="https://github.com/tx-bers/OpenRailsNSW/blob/main/API.md" target="_blank" rel="noopener noreferrer">API.md ↗</a></div>
+      </div>
+      <div class="about-actions">
+        <button id="resetSettings" class="settings-btn danger" type="button">Reset all settings</button>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast settings-toast" aria-live="polite"></div>
+
+  <script src="/static/settings.js"></script>
+</body>
+</html>

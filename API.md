@@ -103,7 +103,7 @@ request IP address and user agent; raw addresses are never stored.
 
 | Field | Description |
 |---|---|
-| version | Current app version, e.g. `0.3.0-alpha` |
+| version | Current app version, e.g. `0.4.0-alpha` |
 | views | Total page views |
 | visitors | Unique visitors across all time |
 | today_views | Page views today (Sydney time) |
@@ -121,6 +121,84 @@ visitor counter. Optional query parameter `metric`:
 - `today` — unique visitors today
 
 This is what the visitors badge in the README uses.
+
+## Heritage events API
+
+Published events power the scrolling banner and the blurred event popup on the map.
+Admin endpoints require an `X-Admin-Token` header matching `EVENTS_ADMIN_TOKEN` on the
+server. They return `503` when no token is configured and `401` when the token is wrong.
+
+### `GET /api/events`
+
+Public list of published, non-expired events. Returns up to 10 items.
+
+```json
+{
+  "count": 1,
+  "server_time": 1796540400,
+  "events": [
+    {
+      "id": 1,
+      "title": "Celebrate a century beneath the city at Underground 100",
+      "banner": "Underground 100: V sets return for St James centenary events this December",
+      "summary": "St James Station marks 100 years of underground rail with heritage trains and displays this December.",
+      "url": "https://www.transport.nsw.gov.au/news-and-events/media-releases/…",
+      "category": "heritage",
+      "source": "transport.nsw.gov.au",
+      "image_url": "https://…",
+      "location": "St James Station",
+      "date_text": "December 2026",
+      "published_at": 1796530000,
+      "starts_at": null,
+      "ends_at": null
+    }
+  ]
+}
+```
+
+### `GET /api/events/admin`
+
+Returns drafts, published and archived events (up to 100), including `status` and `ai`.
+
+### `POST /api/events/draft`
+
+Body: `{"url": "https://…"}`. Fetches the article, asks the local AI (with cloud
+fallbacks) for a JSON summary and stores it as a draft. Takes up to a minute with a local
+model. Returns `201` with `{"event": {…}}`.
+
+### `POST /api/events`
+
+Creates an event directly. Body must include `title`, `summary` and `url`; optional
+`banner`, `category`, `source`, `location`, `date_text`, `status` (`draft` or `published`).
+
+### `POST /api/events/<id>/publish`
+
+Publishes a draft or re-publishes an archived event.
+
+### `PATCH /api/events/<id>`
+
+Edits a draft before publishing. Accepts any of `title`, `banner`, `summary`, `category`,
+`location` and `date_text`. Returns the updated event.
+
+### `POST /api/events/<id>/archive`
+
+Moves an event out of the public banner without deleting it.
+
+### `DELETE /api/events/<id>`
+
+Deletes an event permanently.
+
+## API key checker
+
+### `POST /api/key/test`
+
+Body: `{"key": "your-tfnsW-key"}`. Makes one request to the live Transport for NSW feed
+with that key and reports whether it was accepted. The key is not stored on the server.
+Rate-limited to 10 checks per minute per client.
+
+```json
+{ "ok": true, "message": "Key works — Transport for NSW accepted it.", "status": 200 }
+```
 
 ## Data refresh
 

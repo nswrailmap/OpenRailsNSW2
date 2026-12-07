@@ -4,6 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>OpenRailsNSW — Live Rail Map</title>
+  <script>
+    (function () {
+      try {
+        var saved = JSON.parse(localStorage.getItem('orails.settings') || '{}');
+        var theme = saved.theme || 'dark';
+        if (theme === 'system') {
+          theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        }
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.dataset.accent = saved.accent || 'lime';
+        document.documentElement.dataset.motion = saved.motion || 'normal';
+      } catch (err) {}
+    })();
+  </script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -13,8 +27,24 @@
       <div class="brand-icon">OR</div>
       <div><div class="brand-name">OpenRails<span>NSW</span></div><div class="brand-sub">SYDNEY RAIL NETWORK</div></div>
     </div>
-    <div class="top-status"><span id="statusDot" class="status-dot"></span><span id="statusText">Connecting…</span></div>
+    <div class="topbar-right">
+      <div class="top-status"><span id="statusDot" class="status-dot"></span><span id="statusText">Connecting…</span></div>
+      <a class="settings-link" href="/settings" title="Settings" aria-label="Settings">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6h.09A1.65 1.65 0 0 0 10.6 3.09V3a2 2 0 1 1 4 0v.09A1.65 1.65 0 0 0 16.11 4.6a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.4 9v.09A1.65 1.65 0 0 0 21.91 10.6H22a2 2 0 1 1 0 4h-.09A1.65 1.65 0 0 0 19.4 15z"></path>
+        </svg>
+      </a>
+    </div>
   </header>
+
+  <div id="eventTicker" class="event-ticker" hidden>
+    <span class="ticker-tag"><span class="ticker-pulse"></span><span id="tickerTagText">HERITAGE</span></span>
+    <div class="ticker-viewport">
+      <div id="tickerTrack" class="ticker-track"></div>
+    </div>
+    <button id="tickerHide" class="ticker-hide" type="button" title="Hide announcements" aria-label="Hide announcements">✕</button>
+  </div>
 
   <main class="workspace">
     <aside class="sidebar">
@@ -30,7 +60,7 @@
         <div class="stat-foot" id="countFoot">Waiting for data</div>
       </section>
 
-      <section class="vehicle-section">
+      <section class="vehicle-section filters-section">
         <div class="section-heading">TRAINS TO SHOW ON THE MAP</div>
 
         <div class="train-filter">
@@ -101,7 +131,7 @@
 
       <div class="sidebar-footer">
         <span>OpenStreetMap map data</span>
-        <span id="siteStats">OpenRailsNSW · v0.3.0-alpha</span>
+        <span id="siteStats">OpenRailsNSW · v0.4.0-alpha</span>
       </div>
     </aside>
 
@@ -141,7 +171,23 @@
     </section>
   </main>
 
+  <div id="eventModal" class="event-modal" hidden>
+    <div class="event-backdrop" data-event-close></div>
+    <article class="event-card" role="dialog" aria-modal="true" aria-labelledby="eventTitle" aria-describedby="eventSummary">
+      <button id="eventClose" class="event-close" type="button" aria-label="Close event popup">✕</button>
+      <div class="event-eyebrow"><span id="eventCategory">HERITAGE EVENT</span><span id="eventAiBadge" class="event-ai" hidden>AI SUMMARY</span></div>
+      <h2 id="eventTitle" class="event-title"></h2>
+      <div id="eventMeta" class="event-meta"></div>
+      <p id="eventSummary" class="event-summary"></p>
+      <div class="event-actions">
+        <a id="eventMore" class="event-more" href="#" target="_blank" rel="noopener noreferrer">More info <span aria-hidden="true">↗</span></a>
+        <button id="eventDismiss" class="event-dismiss" type="button">Close</button>
+      </div>
+    </article>
+  </div>
+
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="/static/events.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/stations.js"></script>
 </body>

@@ -27,13 +27,18 @@ OpenRailsNSW is a web-based railway tracking platform that displays live Sydney 
 - Station pages: upcoming trains with delays and platforms, service alerts, platforms, accessibility and lines
 - Rare-train spotting: Empty, rare, heritage, scrap transfers and more show on the map and upcoming platforms
 - Station search and map markers
-- Public API for accessing vehicle data and site statistics
+- Heritage and rare-event ticker with AI-summarised popups and source links
+- Review-before-publish submissions from the settings page or Telegram `/heritage`
+- Dark/light themes, accent colours and banner preferences saved per device
+- Settings page with an on-demand Transport for NSW API key checker
+- Public API for accessing vehicle data, events and site statistics
 
 ## Project status
 
 **Alpha 0.4.0** — early but usable. The live map, station pages, alerts and
-rare-train spotting all work. Expect rough edges and breaking changes while the
-project is in alpha..
+rare-train spotting all work. Heritage and rare-event banners with AI summaries
+are included, with a settings page and review-before-publish submissions.
+Expect rough edges and breaking changes while the project is in alpha.
 
 
 # ToDo list for ORNSW
@@ -54,10 +59,12 @@ project is in alpha..
 	- Main fleets were added, unknown runs will attempt to pull from other sources.
 - ☑️Car count
 	- show how many carriages are available on the vehicle/consist
-- ❎️Rare trains notification
+- ☑️Rare trains notification
 	- either by push notification, or a banner at the top of the screen
-- ❎️Pull rare trains from various sources
+	- done: heritage and rare events scroll in a top banner and open a summary popup.
+- 🔶️Pull rare trains from various sources
 	- Rare trains will be pulled from various sources (discord, facebook, etc.)
+	- started: links can be submitted from the settings page or Telegram and summarised by AI.
 - ❎️Add selection for "favourite train sets" in a banner
 	- You can choose your favourite sets(example xpt) it will then show a push notification or similar to when it is running/runs past your book marked stations or spots
 - ❔️Add freight trains
@@ -84,12 +91,14 @@ project is in alpha..
 	- trains you are on will show times when it passes areas like fmc, what side, and other info.
 - ❔️Tracking time out counter, reasons
 	- some trains might not ping for more than 2 minutes, (example, pull what train it is, like a steam train collecting water, it will then try pull from a source, if not then ai will try to generate, you may need to input your own api key for this.)
-- ❎️Ui theming
+- ☑️Ui theming
 	- add custom themes to the app (material 3, liquid glass, custom themes or colors,
+	- done: dark/light themes, four accent colours and reduced-motion options in Settings.
 - ❎️Run history
 	- show up to about a week of history, with a playback time line for some trains. Show  up to a week of trains passing a station
-- ❎️Add heritage events
+- ☑️Add heritage events
 	- show up coming heritage events in a banner, and include times available inside of the stations.
+	- done: scrolling banner, AI summary popup with a More info link, and Telegram submissions.
 [  ] 
 
 
@@ -105,11 +114,12 @@ project is in alpha..
 - Python
 - Flask
 - Gunicorn
-- SQLite (visitor analytics)
+- SQLite (visitor analytics and heritage events)
 - JavaScript
 - Leaflet
 - OpenStreetMap
 - Transport for NSW GTFS Realtime
+- Ollama, with optional Gemini/Groq/OpenRouter fallback, for event summaries
 
 ## API
 
@@ -123,9 +133,39 @@ OpenRailsNSW provides several endpoints:
 | `/api/stations/<id>` | Station info, upcoming trains and alerts |
 | `/api/stats` | Website visitors, views and today's totals |
 | `/api/stats/badge` | shields.io badge data for the visitor counter |
+| `/api/events` | Published heritage and rare events for the banner |
+| `/api/events/admin` | Draft, published and archived events (admin token) |
+| `/api/key/test` | Check a Transport for NSW API key without storing it |
 | `/api/info` | Project information |
 
 See [API.md](API.md) for documentation.
+
+## Heritage events
+
+Published events drive a scrolling banner at the top of the map. Clicking an event opens a
+summary popup over a blurred backdrop with a **More info** link to the original article.
+
+There are two review-before-publish submission paths:
+
+- **Settings page** (`/settings`): enter the admin token, paste a news link, review or edit
+  the AI draft, then publish.
+- **Telegram**: the existing bot gains a `/heritage` command (or the Heritage event menu
+  button). Send a link, review the draft, then tap Publish or Discard.
+
+Event summaries use a local Ollama model first, then Gemini, Groq or OpenRouter when keys
+are configured. Drafts are stored in `data/events.db`; nothing appears on the map until it
+is published.
+
+Server settings for this feature:
+
+| Variable | Purpose |
+|---|---|
+| `EVENTS_ADMIN_TOKEN` | Long random token for admin and submission endpoints |
+| `EVENTS_DB` | Optional path to the events database |
+| `OLLAMA_URL`, `OLLAMA_MODEL` | Local summariser |
+| `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` | Optional cloud fallbacks |
+
+The Telegram bot also needs `OPENRAILS_URL` and `OPENRAILS_ADMIN_TOKEN` in its own `.env`.
 
 
 ## Contributing
