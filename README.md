@@ -9,9 +9,9 @@
 [![Last commit](https://img.shields.io/github/last-commit/tx-bers/OpenRailsNSW?style=flat-square&logo=git)](https://github.com/tx-bers/OpenRailsNSW/commits/main)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](#technology)
 
-**An independent live Sydney rail tracking project.**
+**An independent live Sydney rail network tracking project.**
 
-OpenRailsNSW is a web-based railway tracking platform that displays live Sydney Trains vehicle positions on an interactive map.
+OpenRailsNSW is a web-based railway tracking platform that displays live Sydney Trains vehicle positions on an interactive map. 
 
 🌐 **Live website:** https://krsrv.tail416182.ts.net/
 
@@ -20,35 +20,21 @@ OpenRailsNSW is a web-based railway tracking platform that displays live Sydney 
 ## Features
 
 - Live Sydney Trains vehicle positions
-- Interactive map powered by Leaflet
+- Interactive map using OpenStreetMap
 - Vehicle information and tracking
 - Train set and carriage information where available
 - Multi-select fleet filter with live running counts
 - Station pages: upcoming trains with delays and platforms, service alerts, platforms, accessibility and lines
-- Rare-train spotting: XPT, Xplorer, Endeavour, empty trains and engineering vehicles that pass through without stopping
+- Rare-train spotting: Empty, rare, heritage, scrap transfers and more show on the map and upcoming platforms
 - Station search and map markers
 - Public API for accessing vehicle data and site statistics
 
 ## Project status
 
-**Alpha 0.3.0** — early but usable. The live map, station pages, alerts and
+**Alpha 0.4.0** — early but usable. The live map, station pages, alerts and
 rare-train spotting all work. Expect rough edges and breaking changes while the
-project is in alpha.
+project is in alpha..
 
-### Working
-
-- Live vehicle positions and fleet/carriage information
-- Station pages with arrivals, platforms, disruptions and accessibility
-- Passing services for rare, non-revenue and engineering trains
-- Multi-select fleet filter with per-set running counts
-- Public JSON API and a live website visitor counter
-
-### Planned
-
-- Historical running and reliability data
-- More detailed route and stopping-pattern views
-- Better mobile layout and saved filter preferences
-- Automated deployments and uptime monitoring
 
 # ToDo list for ORNSW
 
@@ -59,54 +45,60 @@ project is in alpha.
 - 🔶️ = semi working
 - ❎️ = to be added
 
-## ■
+### 
 - ☑️Add tracking api for base map
+	- using tfnsw api or other third party to display trains on the map.
 - 🔶️Station info
+	- More station info will be added like the amenities at the station, 
 - ☑️Fleets
+	- Main fleets were added, unknown runs will attempt to pull from other sources.
 - ☑️Car count
+	- show how many carriages are available on the vehicle/consist
 - ❎️Rare trains notification
+	- either by push notification, or a banner at the top of the screen
 - ❎️Pull rare trains from various sources
+	- Rare trains will be pulled from various sources (discord, facebook, etc.)
 - ❎️Add selection for "favourite train sets" in a banner
+	- You can choose your favourite sets(example xpt) it will then show a push notification or similar to when it is running/runs past your book marked stations or spots
 - ❔️Add freight trains
+	- add freight trains from either facebook groups or other third party sources, may be unreliable.
 - ❎️Add maintenance center areas
+	- Main areas where trains get maintained/stored will glow on the map, can be toggled 
 - ❎️Add level crossings
+	- Add most level crossings on the network, you can press a level crossing and it will show approximate time a train will pass.
 - ❔️Add Predicted routes for some runs (example from fmc to enfield to Sydenham and exiting)
+	- Using gpx tracks or similar, a line will be generated in areas where tracking might not be available(entering and exiting freight networks, this may be un reliable)
 - ❔️Add different map styles
+	- Add different map styles for osm.
 - ❌️Mobile app
+	-  the plans for a mobile app have been delayed, while we focus on the website. An app may be available in the future, contributions are welcome.
 - ❎️Train speeds
+	- train speeds will be added by tfnsw trackers, or using math between pings.
 - 🔶️Predicted times
-- ❎️Custom markers around rail corridors
+	- trains that dont show time passing stations will use math to display an approximate time it passes stations, level crossings or custom spots
+- ❎️custom markers around rail corridors
+	- add a way to add custom spots (view points or others), it will show on the map and you can configure it (photos, coordinates, passing times, directions, and you can choose to upload it to the server for others to see.
 - 🔶️Track work info
+	- pull info from tfnsw feeds. It may be unreliable.
 - ❎️Aproxximate from stations /  in stations or depots
+	- trains you are on will show times when it passes areas like fmc, what side, and other info.
 - ❔️Tracking time out counter, reasons
+	- some trains might not ping for more than 2 minutes, (example, pull what train it is, like a steam train collecting water, it will then try pull from a source, if not then ai will try to generate, you may need to input your own api key for this.)
 - ❎️Ui theming
+	- add custom themes to the app (material 3, liquid glass, custom themes or colors,
 - ❎️Run history
+	- show up to about a week of history, with a playback time line for some trains. Show  up to a week of trains passing a station
 - ❎️Add heritage events
+	- show up coming heritage events in a banner, and include times available inside of the stations.
 [  ] 
 
 
 
 ### Known limitations
 
-- The timetable takes a few seconds to load after the service starts.
-- The realtime feed omits stops a train only passes, so passing services are
-  reconstructed from the static timetable and the trip's live delay.
-- Some non-revenue trips carry no realtime stop updates and may not appear.
-- The app is designed for a single Gunicorn worker because the timetable is cached
-  in memory.
-
-## Live statistics
-
-| Metric | Source |
-|---|---|
-| Website visitors | `/api/stats` — first-party counter on the live site |
-| Page views and visitors today | `/api/stats` |
-| GitHub stars and forks | GitHub |
-| Website status | live badge and manual checks |
-
-The visitor counter is privacy-friendly. It stores a salted SHA-256 hash of the
-request IP address and user agent — never the raw address — and only exposes
-aggregate totals through the public API.
+- The timetable may take a few seconds to load when the service starts
+- Some non-revenue trips have no realtime tracking updates and may not appear.
+- For now, some rails, or trains may not track. Because its either private, no tracking onboard or in the rail area
 
 ## Technology
 
@@ -135,21 +127,6 @@ OpenRailsNSW provides several endpoints:
 
 See [API.md](API.md) for documentation.
 
-## Running on a server
-
-The live feed, timetable and station data are cached inside the Python process, so run a
-single Gunicorn worker with threads. Several workers would each poll Transport for NSW
-and download the timetable separately:
-
-```
-gunicorn -w 1 --threads 4 -b 127.0.0.1:5000 app:app
-```
-
-Station information needs `NSW_OPEN_DATA_API_KEY` and access to the *Realtime Trip Update v2* and
-*Realtime - Alerts - v2* APIs on your Open Data application. See `.env.example`.
-
-Visitor analytics are stored in `data/analytics.db` by default. Set `ANALYTICS_DB` to
-override the location.
 
 ## Contributing
 
@@ -181,3 +158,6 @@ Check the repository's licence file for permitted use and redistribution.
 
 
 <sup><sub>yes this is vibe coded lmao</sub></sup>
+
+
+
