@@ -1,6 +1,6 @@
 # 🚆 OpenRailsNSW
 
-[![Version](https://img.shields.io/badge/version-0.3.0--alpha-orange?style=flat-square)](https://github.com/tx-bers/OpenRailsNSW)
+[![Version](https://img.shields.io/badge/version-0.4.0--alpha-orange?style=flat-square)](https://github.com/tx-bers/OpenRailsNSW)
 [![Status](https://img.shields.io/badge/status-alpha-orange?style=flat-square)](#project-status)
 [![GitHub stars](https://img.shields.io/github/stars/tx-bers/OpenRailsNSW?style=flat-square&logo=github)](https://github.com/tx-bers/OpenRailsNSW/stargazers)
 [![Forks](https://img.shields.io/github/forks/tx-bers/OpenRailsNSW?style=flat-square&logo=github)](https://github.com/tx-bers/OpenRailsNSW/forks)
