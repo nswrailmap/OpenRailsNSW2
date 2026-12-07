@@ -69,9 +69,11 @@
     return 'EVENTS';
   }
 
-  function tickerDuration(events) {
+  function tickerDuration(events, copies = 1) {
     const speed = readSettings().tickerSpeed || 'normal';
-    const chars = events.reduce((sum, e) => sum + String(e.banner || e.title || '').length + 12, 0);
+    const chars = events.reduce(
+      (sum, e) => sum + String(e.banner || e.title || '').length + 12, 0
+    ) * copies;
     const base = Math.max(20, chars / 7.5);
     if (speed === 'slow') return base * 1.45;
     if (speed === 'fast') return base * 0.65;
@@ -103,12 +105,18 @@
         `</button>`
       )).join('');
 
-      // Two identical runs keep the loop seamless.
+      // Two identical runs keep the loop seamless. Repeat the items inside each
+      // run when the total content is shorter than a wide viewport.
+      const copies = events.length === 1 ? 2 : 1;
+      const runItems = items.repeat(copies);
       track.innerHTML =
-        `<div class="ticker-run" aria-hidden="false">${items}</div>` +
-        `<div class="ticker-run" aria-hidden="true">${items}</div>`;
+        `<div class="ticker-run" aria-hidden="false">${runItems}</div>` +
+        `<div class="ticker-run" aria-hidden="true">${runItems}</div>`;
 
-      track.style.setProperty('--ticker-duration', `${tickerDuration(events).toFixed(1)}s`);
+      track.style.setProperty(
+        '--ticker-duration',
+        `${tickerDuration(events, copies).toFixed(1)}s`
+      );
     }
 
     ticker.hidden = false;
