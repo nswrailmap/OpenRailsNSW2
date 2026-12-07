@@ -7,6 +7,10 @@
   <script>
     (function () {
       try {
+        // Admin access now lives in the Telegram bot. Remove any browser
+        // copies left by earlier releases.
+        localStorage.removeItem('orails.adminToken');
+        localStorage.removeItem('orails.tfnswKey');
         var saved = JSON.parse(localStorage.getItem('orails.settings') || '{}');
         var theme = saved.theme || 'dark';
         if (theme === 'system') {

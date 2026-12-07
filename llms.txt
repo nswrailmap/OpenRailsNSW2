@@ -36,10 +36,12 @@ Live website: https://krsrv.tail416182.ts.net/
 - `/api/events` — published heritage and rare events for the scrolling banner.
 - `/api/events/admin` — draft, published and archived events (admin token required).
 - `/api/key/test` — validate a Transport for NSW API key without storing it.
+- `/api/ai/test` — test a visitor-supplied AI provider key and model.
 - `/api/info` — project information.
 
-The site also has a settings page at `/settings` for themes, accent colours, banner
-preferences, an API key checker and admin review of heritage event submissions.
+The site also has a settings page at `/settings` for themes, accent colours, UX theme
+choices, banner preferences and a bring-your-own AI provider key. Heritage event moderation
+is handled only by the Telegram bot; the website has no admin controls.
 
 ## Source code
 

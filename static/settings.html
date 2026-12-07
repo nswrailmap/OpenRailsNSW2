@@ -41,8 +41,40 @@
     <div class="settings-head">
       <div class="eyebrow">PREFERENCES</div>
       <h1>Settings</h1>
-      <p>Personalise the map, check your Transport for NSW API key, and review heritage event submissions.</p>
+      <p>Personalise the map, choose the interface style, and connect your own AI provider for event summaries.</p>
     </div>
+
+    <section class="settings-card" aria-labelledby="uxTitle">
+      <div class="settings-card-head">
+        <h2 id="uxTitle">UX theming</h2>
+        <span class="settings-card-note">Choose the overall interface style</span>
+      </div>
+      <p class="settings-copy">
+        Standard is the current OpenRailsNSW look. CityRail and Material 3 are planned; their buttons are shown here so
+        you can see what is coming.
+      </p>
+      <div class="ux-options" id="uxChoice" role="radiogroup" aria-label="UX theme">
+        <button class="ux-option" type="button" data-ux-choice="standard" role="radio" aria-checked="false">
+          <span class="ux-preview ux-standard" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="ux-name">Standard</span>
+          <span class="ux-desc">The current OpenRailsNSW interface.</span>
+          <span class="ux-state">Active</span>
+        </button>
+        <button class="ux-option" type="button" data-ux-choice="cityrail" role="radio" aria-checked="false">
+          <span class="ux-preview ux-cityrail" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="ux-name">CityRail</span>
+          <span class="ux-desc">A 2005-era CityRail inspired design.</span>
+          <span class="ux-badge">Coming soon</span>
+        </button>
+        <button class="ux-option" type="button" data-ux-choice="material" role="radio" aria-checked="false">
+          <span class="ux-preview ux-material" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="ux-name">Material 3</span>
+          <span class="ux-desc">Android Material You styling.</span>
+          <span class="ux-badge">Coming soon</span>
+        </button>
+      </div>
+      <div id="uxResult" class="result-line" hidden></div>
+    </section>
 
     <section class="settings-card" aria-labelledby="appearanceTitle">
       <div class="settings-card-head">
@@ -121,80 +153,59 @@
       </div>
     </section>
 
-    <section class="settings-card" aria-labelledby="keyTitle">
+    <section class="settings-card" aria-labelledby="aiTitle">
       <div class="settings-card-head">
-        <h2 id="keyTitle">Transport for NSW API key</h2>
-        <span class="settings-card-note">Checked against the live feed</span>
+        <h2 id="aiTitle">AI provider</h2>
+        <span class="settings-card-note">Bring your own key</span>
       </div>
       <p class="settings-copy">
-        Paste your own Open Data API key to check that Transport for NSW accepts it. The key is sent to this server only to
-        make one test request. It is never stored on the server and never changes the site's default key.
-      </p>
-      <div class="field-row">
-        <input id="apiKeyInput" class="settings-input" type="password" placeholder="Your TfNSW API key" autocomplete="off" spellcheck="false">
-        <button id="apiKeyReveal" class="settings-btn ghost" type="button">Show</button>
-        <button id="apiKeyTest" class="settings-btn" type="button">Test key</button>
-      </div>
-      <label class="check-line">
-        <input type="checkbox" id="apiKeyRemember">
-        Remember this key on this device
-      </label>
-      <div id="apiKeyResult" class="result-line" hidden></div>
-    </section>
-
-    <section class="settings-card" aria-labelledby="eventsTitle">
-      <div class="settings-card-head">
-        <h2 id="eventsTitle">Heritage &amp; rare events</h2>
-        <span class="settings-card-note">Admin: review before publishing</span>
-      </div>
-      <p class="settings-copy">
-        Send a news or event link to have the local AI summarise it into a banner and popup. Nothing goes live until you
-        publish it. The same flow is available in Telegram with <code>/heritage</code>.
+        Connect your own AI provider for event summaries and other AI features on this site. Your key is kept in this
+        browser, never saved on the server, and is only sent to the provider you choose.
       </p>
 
-      <div class="field-row">
-        <input id="adminToken" class="settings-input" type="password" placeholder="Admin token (EVENTS_ADMIN_TOKEN)" autocomplete="off" spellcheck="false">
-        <button id="adminReveal" class="settings-btn ghost" type="button">Show</button>
-      </div>
-      <label class="check-line">
-        <input type="checkbox" id="adminRemember">
-        Remember the admin token on this device
-      </label>
-
-      <div class="field-row submit-row">
-        <input id="eventLink" class="settings-input" type="url" placeholder="https://www.transport.nsw.gov.au/news-and-events/…" autocomplete="off" spellcheck="false">
-        <button id="eventDraftBtn" class="settings-btn" type="button">Summarise link</button>
-      </div>
-      <div id="draftStatus" class="result-line" hidden></div>
-
-      <div id="draftPreview" class="draft-preview" hidden>
-        <div class="draft-eyebrow">DRAFT SUMMARY <span id="draftAiBadge" class="draft-ai" hidden>AI</span></div>
-        <label class="draft-field">
-          <span>Title</span>
-          <input id="draftTitle" class="settings-input" type="text" maxlength="120">
-        </label>
-        <label class="draft-field">
-          <span>Banner text</span>
-          <input id="draftBanner" class="settings-input" type="text" maxlength="160">
-        </label>
-        <label class="draft-field">
-          <span>Popup summary</span>
-          <textarea id="draftSummary" class="settings-input" rows="3" maxlength="600"></textarea>
-        </label>
-        <div id="draftMeta" class="draft-meta"></div>
-        <div class="draft-actions">
-          <button id="draftPublish" class="settings-btn" type="button">Publish to banner</button>
-          <button id="draftDiscard" class="settings-btn danger" type="button">Discard</button>
+      <div class="setting-row">
+        <div class="setting-label">
+          <strong>Provider</strong>
+          <span>Where your AI requests are sent.</span>
         </div>
+        <select id="aiProvider" class="settings-select" aria-label="AI provider">
+          <option value="openai">OpenAI</option>
+          <option value="gemini">Gemini</option>
+          <option value="openrouter">OpenRouter</option>
+          <option value="custom">Custom (OpenAI-compatible)</option>
+        </select>
       </div>
 
-      <div class="events-head">
-        <strong>Recent submissions</strong>
-        <button id="refreshEvents" class="settings-btn ghost small" type="button">Refresh</button>
+      <div class="setting-row" id="aiBaseRow" hidden>
+        <div class="setting-label">
+          <strong>Custom endpoint</strong>
+          <span>Base URL ending in <code>/v1</code> for an OpenAI-compatible API.</span>
+        </div>
+        <input id="aiBaseUrl" class="settings-input setting-control" type="url" placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false">
       </div>
-      <div id="eventsList" class="events-list">
-        <div class="empty-note">Enter the admin token to load recent events.</div>
+
+      <div class="setting-row">
+        <div class="setting-label">
+          <strong>Model</strong>
+          <span>The model used for summaries and AI features.</span>
+        </div>
+        <input id="aiModel" class="settings-input setting-control" type="text" placeholder="gpt-4o-mini" autocomplete="off" spellcheck="false">
       </div>
+
+      <div class="field-row">
+        <input id="aiKey" class="settings-input" type="password" placeholder="Your API key" autocomplete="off" spellcheck="false">
+        <button id="aiKeyReveal" class="settings-btn ghost" type="button">Show</button>
+        <button id="aiKeyTest" class="settings-btn" type="button">Test connection</button>
+      </div>
+      <label class="check-line">
+        <input type="checkbox" id="aiRemember">
+        Remember this provider and key on this device
+      </label>
+      <p class="settings-hint">
+        Your key is stored only in this browser. Testing sends it to this server once so it can contact the provider; it
+        is not logged or stored.
+      </p>
+      <div id="aiResult" class="result-line" hidden></div>
     </section>
 
     <section class="settings-card" aria-labelledby="aboutTitle">

@@ -18,7 +18,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, quote
 from zoneinfo import ZoneInfo
 
 import requests
@@ -68,6 +68,13 @@ ARTICLE_MAX_CHARS = 14_000
 EVENT_TEXT_LIMIT = 160
 KEY_TEST_WINDOW = 60
 KEY_TEST_MAX = 10
+AI_TEST_WINDOW = 60
+AI_TEST_MAX = 12
+AI_PROVIDER_ENDPOINTS = {
+    "openai": "https://api.openai.com/v1",
+    "openrouter": "https://openrouter.ai/api/v1",
+}
+AI_KEY_PATTERN = re.compile(r"^[^\s]{8,400}$")
 
 # Non-revenue, special and regional services are "notable": they are the rare
 # sets (XPT, Xplorer, Hunter, Endeavour, V-set, engineering vehicles, empty
@@ -1824,6 +1831,122 @@ def _openai_summary(base_url, key, model, prompt):
         return None
 
 
+def _provider_error(response):
+    try:
+        data = response.json()
+    except ValueError:
+        data = None
+    if isinstance(data, dict):
+        error = data.get("error")
+        if isinstance(error, dict):
+            message = error.get("message")
+        elif isinstance(error, str):
+            message = error
+        else:
+            message = None
+        message = message or data.get("message")
+        if message:
+            return str(message)[:300]
+    return None
+
+
+def _test_ai_provider(provider, model, key, base_url):
+    """Make one tiny request with a visitor-supplied AI key.
+
+    The key is used for this request only. Nothing is written to disk or logs.
+    """
+    provider = str(provider or "").strip().lower()
+    model = _clean(model, 120)
+    key = str(key or "").strip()
+    if provider not in ("openai", "gemini", "openrouter", "custom"):
+        raise ValueError("Choose a supported AI provider.")
+    if not model:
+        raise ValueError("A model name is required.")
+    if not AI_KEY_PATTERN.fullmatch(key):
+        raise ValueError("That does not look like a valid API key.")
+
+    if provider == "custom":
+        base_url = str(base_url or "").strip().rstrip("/")
+        if base_url.endswith("/chat/completions"):
+            base_url = base_url[: -len("/chat/completions")]
+        if not base_url:
+            raise ValueError("A custom endpoint is required.")
+        _validate_fetch_url(base_url + "/chat/completions")
+    else:
+        base_url = AI_PROVIDER_ENDPOINTS[provider]
+
+    label = {
+        "openai": "OpenAI",
+        "gemini": "Gemini",
+        "openrouter": "OpenRouter",
+        "custom": "the custom provider",
+    }[provider]
+
+    try:
+        if provider == "gemini":
+            response = requests.post(
+                "https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{quote(model, safe='')}:generateContent",
+                params={"key": key},
+                json={
+                    "contents": [
+                        {"parts": [{"text": "Reply with the single word OK."}]}
+                    ],
+                    "generationConfig": {
+                        "maxOutputTokens": 5,
+                        "temperature": 0,
+                    },
+                },
+                timeout=25,
+            )
+        else:
+            response = requests.post(
+                base_url + "/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {key}",
+                    "User-Agent": f"OpenRailsNSW/{APP_VERSION}",
+                },
+                json={
+                    "model": model,
+                    "messages": [
+                        {"role": "user", "content": "Reply with the single word OK."}
+                    ],
+                    "max_tokens": 5,
+                    "temperature": 0,
+                },
+                timeout=25,
+            )
+    except requests.RequestException as exc:
+        return jsonify({
+            "ok": False,
+            "message": f"Could not reach {label}: {exc}",
+        }), 502
+
+    if response.status_code == 200:
+        return jsonify({
+            "ok": True,
+            "message": f"{label} accepted the key and model '{model}'.",
+            "status": 200,
+        })
+
+    detail = _provider_error(response)
+    message = {
+        401: f"{label} rejected the key (401 Unauthorised).",
+        403: f"{label} refused access (403 Forbidden).",
+        404: f"{label} could not find the model '{model}' (404).",
+        429: f"The key works, but {label} is rate-limiting requests (429).",
+    }.get(response.status_code)
+    if not message:
+        message = f"{label} returned HTTP {response.status_code}."
+    if detail and response.status_code not in (401, 403, 429):
+        message += " " + detail
+    return jsonify({
+        "ok": False,
+        "message": message,
+        "status": response.status_code,
+    })
+
+
 def _clean(value, limit):
     return " ".join(str(value or "").split())[:limit].strip()
 
@@ -2006,6 +2129,20 @@ def _admin_required():
             "status": "unavailable",
             "message": "Event admin is not configured. Set EVENTS_ADMIN_TOKEN in .env.",
         }), 503
+    # Admin routes are for the Telegram bot, which runs on this host. Refuse
+    # anything that arrived through the public Funnel proxy or another network
+    # interface, even if it somehow has the token.
+    proxy_headers = ("X-Forwarded-For", "X-Real-IP", "Forwarded")
+    if any(request.headers.get(name, "").strip() for name in proxy_headers):
+        return jsonify({
+            "status": "forbidden",
+            "message": "Event admin is only available from the server. Use the Telegram bot.",
+        }), 403
+    if (request.remote_addr or "") not in ("127.0.0.1", "::1"):
+        return jsonify({
+            "status": "forbidden",
+            "message": "Event admin is only available from the server. Use the Telegram bot.",
+        }), 403
     supplied = request.headers.get("X-Admin-Token", "").strip()
     if not supplied:
         auth = request.headers.get("Authorization", "")
@@ -2035,6 +2172,25 @@ def _key_test_allowed(ip):
             return False
         hits.append(now)
         _key_test_hits[ip] = hits
+        return True
+
+
+_ai_test_hits = {}
+_ai_test_lock = threading.Lock()
+
+
+def _ai_test_allowed(ip):
+    now = time.time()
+    with _ai_test_lock:
+        hits = [
+            stamp for stamp in _ai_test_hits.get(ip, [])
+            if now - stamp < AI_TEST_WINDOW
+        ]
+        if len(hits) >= AI_TEST_MAX:
+            _ai_test_hits[ip] = hits
+            return False
+        hits.append(now)
+        _ai_test_hits[ip] = hits
         return True
 
 
@@ -2353,6 +2509,27 @@ def key_test():
         "message": message,
         "status": response.status_code,
     })
+
+
+@app.post("/api/ai/test")
+def ai_test():
+    ip = _client_ip()
+    if not _ai_test_allowed(ip):
+        return jsonify({
+            "ok": False,
+            "message": "Too many AI connection tests. Try again in a minute.",
+        }), 429
+
+    payload = request.get_json(silent=True) or {}
+    try:
+        return _test_ai_provider(
+            payload.get("provider"),
+            payload.get("model"),
+            payload.get("key"),
+            payload.get("base_url"),
+        )
+    except ValueError as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 400
 
 
 @app.get("/api/stations")

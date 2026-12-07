@@ -127,6 +127,9 @@ This is what the visitors badge in the README uses.
 Published events power the scrolling banner and the blurred event popup on the map.
 Admin endpoints require an `X-Admin-Token` header matching `EVENTS_ADMIN_TOKEN` on the
 server. They return `503` when no token is configured and `401` when the token is wrong.
+These endpoints are used by the Telegram bot; the website does not expose admin controls or
+store the admin token. Requests that arrive through the public Funnel (or any non-loopback
+interface) are refused with `403`, so moderation only works from the server itself.
 
 ### `GET /api/events`
 
@@ -198,6 +201,33 @@ Rate-limited to 10 checks per minute per client.
 
 ```json
 { "ok": true, "message": "Key works — Transport for NSW accepted it.", "status": 200 }
+```
+
+## AI provider tester
+
+### `POST /api/ai/test`
+
+Tests a visitor-supplied AI provider without storing the key. The server makes one small
+request to the provider and reports whether the key and model work. Rate-limited to 12 tests
+per minute per client.
+
+Body:
+
+```json
+{
+  "provider": "openai",
+  "model": "gpt-4o-mini",
+  "key": "your-key",
+  "base_url": "https://api.example.com/v1"
+}
+```
+
+`provider` is one of `openai`, `gemini`, `openrouter` or `custom`. `base_url` is only used for
+`custom` and must be a public `http` or `https` OpenAI-compatible endpoint. The key is never
+written to disk or logs.
+
+```json
+{ "ok": true, "message": "OpenAI accepted the key and model 'gpt-4o-mini'.", "status": 200 }
 ```
 
 ## Data refresh
