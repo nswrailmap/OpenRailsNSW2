@@ -33,6 +33,8 @@ OpenRailsNSW is a web-based railway tracking platform that displays live Sydney 
 - Settings page with bring-your-own AI provider and UX theme choices
 - Public API for accessing vehicle data, events and site statistics
 
+support? want to help? come to our discord: https://discord.gg/NsRDu8BF
+
 ## Project status
 
 **Alpha 0.5.1** — early but usable. The live map, station pages, alerts and
@@ -112,6 +114,9 @@ See [CHANGELOG.md](CHANGELOG.md) for the full release history.
 - ☑️Add heritage events
 	- show up coming heritage events in a banner, and include times available inside of the stations.
 	- done: scrolling banner, AI summary popup with a More info link, and Telegram submissions.
+ - ❔️add cloud sync
+ 	- add a method for cloud sync (google account, email register). this can be used for syncing fav sets, fav locations, themes, other settings.
+  - 
 [  ] 
 
 
