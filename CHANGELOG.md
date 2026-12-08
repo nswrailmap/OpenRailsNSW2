@@ -3,6 +3,33 @@
 All notable changes to **OpenRailsNSW** are recorded here. The project is in alpha, so
 versions use the `0.x.y-alpha` format and may include breaking changes.
 
+## [0.6.0-alpha] — 8 December 2026
+
+### Added
+
+- Mobile layout with a full-screen map and a fixed bottom navigation dock for **Network**,
+  **Filters** and **Trains**.
+- Sliding bottom sheet that reuses the existing sidebar controls, with a backdrop, drag
+  handle, close button and a live train count on the dock.
+- Compact train markers that show the route code on small screens while the full route and
+  destination stay in the marker popup.
+- Safe-area support for notched phones and compact vehicle cards, station results, station
+  panels and event popups.
+
+### Changed
+
+- On phones the network sidebar is hidden behind the dock instead of being squeezed into a
+  230px row above the map.
+- Station search results stack the station name above its lines so long names no longer wrap
+  awkwardly.
+- Map controls, the station panel, the sheet and the dock now sit above Leaflet's own
+  controls, so the attribution bar no longer covers panels.
+
+### Fixed
+
+- Elements no longer squash together on narrow screens; the map keeps the remaining height
+  after the top bar, ticker and dock.
+
 ## [0.5.1-alpha] — 7 December 2026
 
 ### Added

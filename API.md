@@ -103,7 +103,7 @@ request IP address and user agent; raw addresses are never stored.
 
 | Field | Description |
 |---|---|
-| version | Current app version, e.g. `0.5.1-alpha` |
+| version | Current app version, e.g. `0.6.0-alpha` |
 | views | Total page views |
 | visitors | Unique visitors across all time |
 | today_views | Page views today (Sydney time) |

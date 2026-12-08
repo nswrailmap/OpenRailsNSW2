@@ -1,6 +1,6 @@
 # 🚆 OpenRailsNSW
 
-[![Version](https://img.shields.io/badge/version-0.5.1--alpha-orange?style=flat-square)](https://github.com/tx-bers/OpenRailsNSW)
+[![Version](https://img.shields.io/badge/version-0.6.0--alpha-orange?style=flat-square)](https://github.com/tx-bers/OpenRailsNSW)
 [![Status](https://img.shields.io/badge/status-alpha-orange?style=flat-square)](#project-status)
 [![GitHub stars](https://img.shields.io/github/stars/tx-bers/OpenRailsNSW?style=flat-square&logo=github)](https://github.com/tx-bers/OpenRailsNSW/stargazers)
 [![Forks](https://img.shields.io/github/forks/tx-bers/OpenRailsNSW?style=flat-square&logo=github)](https://github.com/tx-bers/OpenRailsNSW/forks)
@@ -33,11 +33,9 @@ OpenRailsNSW is a web-based railway tracking platform that displays live Sydney 
 - Settings page with bring-your-own AI provider and UX theme choices
 - Public API for accessing vehicle data, events and site statistics
 
-support? want to help? come to our discord: https://discord.gg/NsRDu8BF
-
 ## Project status
 
-**Alpha 0.5.1** — early but usable. The live map, station pages, alerts and
+**Alpha 0.6.0** — early but usable. The live map, station pages, alerts and
 rare-train spotting all work. Heritage and rare-event banners with AI summaries
 are included, with a settings page, bring-your-own AI keys and Telegram-only
 event moderation. Expect rough edges and breaking changes while the project is
@@ -45,10 +43,13 @@ in alpha.
 
 ## Changelog
 
-Latest release: **0.5.1-alpha** (7 December 2026)
+Latest release: **0.6.0-alpha** (8 December 2026)
 
-- Bring-your-own AI provider settings for OpenAI, Gemini, OpenRouter and custom endpoints
-- AI model suggestions, saved provider preferences and a connection tester
+- New mobile layout with a full-screen map and a bottom navigation dock
+- Network overview, train filters and vehicle lists open in a sliding bottom sheet
+- Compact train markers, vehicle cards and station search results on small screens
+- Safe-area support for notched phones and fixed map attribution overlap
+- Bring-your-own AI provider settings, model suggestions and a connection tester
 - UX theming picker with CityRail and Material 3 marked as coming soon
 - Event moderation moved fully to Telegram; the admin API is now server-only
 - Changelog added to the website settings page and this repository
@@ -114,9 +115,6 @@ See [CHANGELOG.md](CHANGELOG.md) for the full release history.
 - ☑️Add heritage events
 	- show up coming heritage events in a banner, and include times available inside of the stations.
 	- done: scrolling banner, AI summary popup with a More info link, and Telegram submissions.
- - ❔️add cloud sync
- 	- add a method for cloud sync (google account, email register). this can be used for syncing fav sets, fav locations, themes, other settings.
-  - 
 [  ] 
 
 

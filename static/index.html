@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>OpenRailsNSW — Live Rail Map</title>
   <script>
     (function () {
@@ -51,7 +51,15 @@
   </div>
 
   <main class="workspace">
-    <aside class="sidebar">
+    <aside class="sidebar" id="sidebar">
+      <div class="sheet-head">
+        <span class="sheet-grip" aria-hidden="true"></span>
+        <div class="sheet-head-row">
+          <strong id="sheetTitle">Network overview</strong>
+          <button id="sheetClose" class="sheet-close" type="button" aria-label="Close panel">✕</button>
+        </div>
+      </div>
+
       <section class="intro">
         <div class="eyebrow">NETWORK OVERVIEW</div>
         <h1>Live rail map</h1>
@@ -128,14 +136,14 @@
         <div class="updated">Last update: <span id="lastUpdated">—</span></div>
       </section>
 
-      <section class="vehicle-section">
+      <section class="vehicle-section vehicle-list-section">
         <div class="section-heading">VEHICLES</div>
         <div id="vehicleList" class="vehicle-list"><div class="empty-list">Waiting for vehicle data…</div></div>
       </section>
 
       <div class="sidebar-footer">
         <span>OpenStreetMap map data</span>
-        <span id="siteStats">OpenRailsNSW · v0.5.1-alpha</span>
+        <span id="siteStats">OpenRailsNSW · v0.6.0-alpha</span>
       </div>
     </aside>
 
@@ -175,6 +183,29 @@
     </section>
   </main>
 
+  <div id="sheetBackdrop" class="sheet-backdrop" aria-hidden="true"></div>
+
+  <nav class="mobile-dock" aria-label="Map panels">
+    <button class="dock-btn" type="button" data-sheet-target="network" aria-controls="sidebar" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9"></circle><path d="M3.6 9h16.8M3.6 15h16.8M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"></path>
+      </svg>
+      <span>Network</span>
+    </button>
+    <button class="dock-btn" type="button" data-sheet-target="filters" aria-controls="sidebar" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 6h16M7 12h10M10 18h4"></path><circle cx="9" cy="6" r="2"></circle><circle cx="15" cy="12" r="2"></circle><circle cx="12" cy="18" r="2"></circle>
+      </svg>
+      <span>Filters</span>
+    </button>
+    <button class="dock-btn" type="button" data-sheet-target="trains" aria-controls="sidebar" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="5" y="3" width="14" height="14" rx="3"></rect><path d="M8 17l-2 4M16 17l2 4M5 11h14"></path><circle cx="9" cy="14" r="1"></circle><circle cx="15" cy="14" r="1"></circle>
+      </svg>
+      <span class="dock-label">Trains <span id="dockTrainCount" class="dock-badge">—</span></span>
+    </button>
+  </nav>
+
   <div id="eventModal" class="event-modal" hidden>
     <div class="event-backdrop" data-event-close></div>
     <article class="event-card" role="dialog" aria-modal="true" aria-labelledby="eventTitle" aria-describedby="eventSummary">
@@ -194,5 +225,6 @@
   <script src="/static/events.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/stations.js"></script>
+  <script src="/static/mobile.js"></script>
 </body>
 </html>

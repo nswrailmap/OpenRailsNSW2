@@ -26,17 +26,18 @@ function markerIcon(v) {
   const route = esc(v.route_name || v.route_id || 'TRAIN');
   const destination = esc(v.destination || 'Unknown');
   const trainClass = esc(v.vehicle_category_id || 'CLASS UNKNOWN');
+  const compact = window.matchMedia('(max-width: 760px)').matches;
 
   return L.divIcon({
     className: '',
     html: `
       <div class="train-marker ${v.status === 'demo' ? 'demo' : ''}">
-        <span class="train-marker-route">${route} · ${destination}</span>
+        <span class="train-marker-route">${compact ? route : `${route} · ${destination}`}</span>
         <span class="train-marker-destination">${trainClass}</span>
       </div>
     `,
-    iconSize: [125, 42],
-    iconAnchor: [62, 21]
+    iconSize: compact ? [70, 30] : [125, 42],
+    iconAnchor: compact ? [35, 15] : [62, 21]
   });
 }
 
@@ -46,6 +47,15 @@ function formatSpeed(speed) {
   return Number.isFinite(Number(speed))
     ? `${(Number(speed) * 3.6).toFixed(1)} km/h`
     : 'Unavailable';
+}
+
+function statusLabel(status) {
+  if (window.matchMedia('(max-width: 760px)').matches) {
+    return status === 'live' ? 'Live' : status === 'demo' ? 'Demo' : 'Offline';
+  }
+  return status === 'live'
+    ? 'Live data connected'
+    : status === 'demo' ? 'Demo mode' : 'Feed unavailable';
 }
 
 function formatDirection(bearing) {
@@ -177,9 +187,7 @@ const visibleVehicles = vehicles.filter(v =>
   $('feedIndicator').className = `feed-indicator ${data.status}`;
   $('statusDot').className = `status-dot ${data.status}`;
 
-  $('statusText').textContent = data.status === 'live'
-    ? 'Live data connected'
-    : data.status === 'demo' ? 'Demo mode' : 'Feed unavailable';
+  $('statusText').textContent = statusLabel(data.status);
 
   $('lastUpdated').textContent = data.updated_at
     ? new Date(data.updated_at).toLocaleTimeString()
@@ -247,7 +255,7 @@ const matchesSet = matchesTrainFilter(v);
           Speed: ${esc(formatSpeed(v.speed))} ·
           Direction: ${esc(formatDirection(v.bearing))}
         </div>
-        <div class="vehicle-meta">
+        <div class="vehicle-meta vehicle-age">
           ${v.status === 'demo' ? 'DEMO' : 'LIVE'} ·
           ${v.age_seconds == null ? 'Unknown update time' : `${v.age_seconds}s ago`}
         </div>
@@ -379,7 +387,7 @@ async function loadStats() {
     const visitors = Number(stats.visitors || 0);
     const label = visitors === 1 ? 'visitor' : 'visitors';
     $('siteStats').textContent =
-      `v${stats.version || '0.5.1-alpha'} · ${visitors.toLocaleString()} ${label}`;
+      `v${stats.version || '0.6.0-alpha'} · ${visitors.toLocaleString()} ${label}`;
   } catch (err) {
     // Stats are optional; keep the static version label on failure.
   }

@@ -210,6 +210,7 @@
     foot.textContent = '';
     panel.hidden = false;
     body.scrollTop = 0;
+    window.dispatchEvent(new Event('orails:station-open'));
 
     history.replaceState(null, '', `#station=${encodeURIComponent(id)}`);
     highlightSelected();
