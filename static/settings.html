@@ -4,12 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Settings · OpenRailsNSW</title>
-  <script src="/static/theme.js"></script>
   <script>
     (function () {
       try {
         var saved = JSON.parse(localStorage.getItem('orails.settings') || '{}');
-        window.OpenRailsTheme.apply(saved);
+        var theme = saved.theme || 'dark';
+        if (theme === 'system') {
+          theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        }
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.dataset.accent = saved.accent || 'lime';
+        document.documentElement.dataset.motion = saved.motion || 'normal';
       } catch (err) {}
     })();
   </script>
@@ -99,20 +104,6 @@
           <button type="button" class="swatch" data-accent-choice="blue" style="--swatch:#6fc3ff" role="radio" aria-checked="false" aria-label="Blue"></button>
           <button type="button" class="swatch" data-accent-choice="amber" style="--swatch:#f5c451" role="radio" aria-checked="false" aria-label="Amber"></button>
           <button type="button" class="swatch" data-accent-choice="violet" style="--swatch:#c9a3ff" role="radio" aria-checked="false" aria-label="Violet"></button>
-        </div>
-      </div>
-
-      <div class="setting-row">
-        <div class="setting-label">
-          <strong>Custom accent</strong>
-          <span>Pick any colour or enter a hex value.</span>
-        </div>
-        <div class="custom-accent-control">
-          <input id="customAccentColor" type="color" value="#d8f36a" aria-label="Choose a custom accent colour">
-          <input id="customAccentHex" class="settings-input" type="text" value="#D8F36A"
-                 maxlength="7" pattern="#[0-9A-Fa-f]{6}" spellcheck="false"
-                 aria-label="Custom accent hex value" aria-describedby="customAccentHint">
-          <span id="customAccentHint" class="settings-hint">Use a six-digit hex code, for example #7ED6A5.</span>
         </div>
       </div>
 

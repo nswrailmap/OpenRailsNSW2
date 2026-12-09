@@ -4,7 +4,6 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>OpenRailsNSW — Live Rail Map</title>
-  <script src="/static/theme.js"></script>
   <script>
     (function () {
       try {
@@ -13,7 +12,13 @@
         localStorage.removeItem('orails.adminToken');
         localStorage.removeItem('orails.tfnswKey');
         var saved = JSON.parse(localStorage.getItem('orails.settings') || '{}');
-        window.OpenRailsTheme.apply(saved);
+        var theme = saved.theme || 'dark';
+        if (theme === 'system') {
+          theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        }
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.dataset.accent = saved.accent || 'lime';
+        document.documentElement.dataset.motion = saved.motion || 'normal';
       } catch (err) {}
     })();
   </script>
