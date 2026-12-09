@@ -1,5 +1,11 @@
 
-const map = L.map('map', { zoomControl: false }).setView([-33.8688, 151.2093], 12);
+const compactViewport = window.matchMedia('(max-width: 760px)');
+const map = L.map('map', {
+  zoomControl: false,
+  fadeAnimation: !compactViewport.matches,
+  zoomAnimation: !compactViewport.matches,
+  markerZoomAnimation: !compactViewport.matches
+}).setView([-33.8688, 151.2093], 12);
 
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
   attribution: '&copy; OpenStreetMap contributors',
@@ -20,6 +26,10 @@ let selectedId = null;
 let selectedFilter = 'all';
 let selectedCarriages = 'all';
 let tripVehicleIds = new Map();
+let carriageOptionsKey = '';
+let vehicleListKey = '';
+let vehicleLoadInFlight = false;
+let vehicleLoadController = null;
 
 const $ = id => document.getElementById(id);
 
@@ -242,10 +252,13 @@ function renderVehicles(data) {
 const carriages = [...new Set(
   vehicles.map(v => v.carriages).filter(v => v != null)
 )].sort((a, b) => a - b);
-
-carriageFilter.innerHTML =
-  '<option value="all">All carriage counts</option>' +
-  carriages.map(c => `<option value="${c}">${c} cars</option>`).join('');
+const nextCarriageOptionsKey = carriages.join('|');
+if (carriageOptionsKey !== nextCarriageOptionsKey) {
+  carriageOptionsKey = nextCarriageOptionsKey;
+  carriageFilter.innerHTML =
+    '<option value="all">All carriage counts</option>' +
+    carriages.map(c => `<option value="${c}">${c} cars</option>`).join('');
+}
 
 carriageFilter.value = carriages.map(String).includes(selectedCarriages)
   ? selectedCarriages : 'all';
@@ -304,10 +317,21 @@ const visibleVehicles = vehicles.filter(v =>
       markers.set(id, marker);
     } else {
       marker.setLatLng([v.latitude, v.longitude]);
-      marker.setIcon(markerIcon(v));
+      const iconKey = `${markerLabel(v)}|${lineColour(v)}|${compactViewport.matches}`;
+      if (marker._orailsIconKey !== iconKey) {
+        marker.setIcon(markerIcon(v));
+        marker._orailsIconKey = iconKey;
+      }
     }
 
-    marker.bindPopup(popupHtml(v), popupOptions());
+    if (!marker._orailsIconKey) {
+      marker._orailsIconKey = `${markerLabel(v)}|${lineColour(v)}|${compactViewport.matches}`;
+    }
+    const popupKey = popupHtml(v);
+    if (marker._orailsPopupKey !== popupKey) {
+      marker.bindPopup(popupKey, popupOptions());
+      marker._orailsPopupKey = popupKey;
+    }
 
 const matchesSet = matchesTrainFilter(v);
 
@@ -322,8 +346,14 @@ const matchesSet = matchesTrainFilter(v);
     }
   });
 
-  $('vehicleList').innerHTML = visibleVehicles.length
-    ? visibleVehicles.map(v => `
+  const nextVehicleListKey = `${selectedId || ''}|` + visibleVehicles.map(v =>
+    `${v.id}|${v.route_name || v.route_id}|${v.destination || v.label}|${v.set_name}|${v.carriages}|${v.stop_name || v.stop_id}|${v.speed}|${v.bearing}|${v.status}|${v.age_seconds}`
+  ).join('~');
+
+  if (vehicleListKey !== nextVehicleListKey) {
+    vehicleListKey = nextVehicleListKey;
+    $('vehicleList').innerHTML = visibleVehicles.length
+      ? visibleVehicles.map(v => `
       <div class="vehicle-item ${selectedId === String(v.id) ? 'active' : ''}"
            data-id="${esc(v.id)}">
         <div class="vehicle-title">
@@ -346,29 +376,42 @@ const matchesSet = matchesTrainFilter(v);
           ${v.age_seconds == null ? 'Unknown update time' : `${v.age_seconds}s ago`}
         </div>
       </div>
-    `).join('')
-    : `<div class="empty-list">No vehicle positions available.</div>`;
+      `).join('')
+      : `<div class="empty-list">No vehicle positions available.</div>`;
 
-  document.querySelectorAll('.vehicle-item').forEach(el => {
-    el.addEventListener('click', () => selectVehicle(el.dataset.id));
-  });
+    document.querySelectorAll('.vehicle-item').forEach(el => {
+      el.addEventListener('click', () => selectVehicle(el.dataset.id));
+    });
+  }
 }
 
 async function loadVehicles(force = false) {
+  if (vehicleLoadInFlight && !force) return;
+  if (vehicleLoadController) vehicleLoadController.abort();
+  const controller = new AbortController();
+  vehicleLoadController = controller;
+  vehicleLoadInFlight = true;
   try {
     const response = await fetch('/api/vehicles' + (force ? '?refresh=1' : ''), {
-      cache: 'no-store'
+      cache: 'no-store',
+      signal: controller.signal
     });
 
     if (!response.ok) throw new Error(`Server returned ${response.status}`);
 
     renderVehicles(await response.json());
   } catch (err) {
+    if (err.name === 'AbortError') return;
     $('statusText').textContent = 'Backend unavailable';
     $('feedMessage').textContent = err.message;
     $('feedMode').textContent = 'CONNECTION ERROR';
     $('feedIndicator').className = 'feed-indicator error';
     $('statusDot').className = 'status-dot error';
+  } finally {
+    if (vehicleLoadController === controller) {
+      vehicleLoadInFlight = false;
+      vehicleLoadController = null;
+    }
   }
 }
 
@@ -485,5 +528,24 @@ $('carriageFilter').addEventListener('change', event => {
 });
 loadVehicles();
 loadStats();
-setInterval(loadVehicles, 15000);
-setInterval(loadStats, 60000);
+const vehiclePollMs = compactViewport.matches ? 30000 : 15000;
+setInterval(() => {
+  if (document.hidden) return;
+  if (compactViewport.matches && document.body.classList.contains('sheet-open')) return;
+  loadVehicles();
+}, vehiclePollMs);
+setInterval(() => {
+  if (!document.hidden) loadStats();
+}, 60000);
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) loadVehicles();
+});
+
+let mapResizeFrame = 0;
+window.addEventListener('resize', () => {
+  if (mapResizeFrame) cancelAnimationFrame(mapResizeFrame);
+  mapResizeFrame = requestAnimationFrame(() => {
+    map.invalidateSize({ pan: false, debounceMoveend: true });
+  });
+});
