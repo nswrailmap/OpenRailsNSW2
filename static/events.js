@@ -271,7 +271,5 @@
   });
 
   loadEvents();
-  window.setInterval(() => {
-    if (!document.hidden) loadEvents();
-  }, window.matchMedia('(max-width: 760px)').matches ? 120000 : POLL_MS);
+  window.setInterval(loadEvents, POLL_MS);
 })();
