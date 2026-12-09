@@ -9,6 +9,7 @@
   const DEFAULTS = {
     theme: 'dark',
     accent: 'lime',
+    accentColor: '#d8f36a',
     uxTheme: 'standard',
     ticker: true,
     autoOpen: true,
@@ -79,12 +80,12 @@
   let ai = loadAI();
 
   function applyTheme(theme, accent, motion) {
-    const resolved = theme === 'system'
-      ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
-      : theme;
-    document.documentElement.dataset.theme = resolved;
-    document.documentElement.dataset.accent = accent;
-    document.documentElement.dataset.motion = motion;
+    window.OpenRailsTheme.apply({
+      theme,
+      accent,
+      accentColor: settings.accentColor,
+      motion
+    });
   }
 
   function syncControls() {
@@ -98,6 +99,12 @@
       button.classList.toggle('active', active);
       button.setAttribute('aria-checked', active ? 'true' : 'false');
     });
+    const accentColor = window.OpenRailsTheme.isHexColour(settings.accentColor)
+      ? settings.accentColor : DEFAULTS.accentColor;
+    $('customAccentColor').value = accentColor;
+    $('customAccentHex').value = accentColor.toUpperCase();
+    $('customAccentHex').setAttribute('aria-invalid', 'false');
+    $('customAccentHint').textContent = 'Use a six-digit hex code, for example #7ED6A5.';
     document.querySelectorAll('[data-ux-choice]').forEach((button) => {
       const active = button.dataset.uxChoice === settings.uxTheme;
       button.classList.toggle('active', active);
@@ -129,6 +136,22 @@
 
   document.querySelectorAll('[data-accent-choice]').forEach((button) => {
     button.addEventListener('click', () => saveSettings({ accent: button.dataset.accentChoice }));
+  });
+
+  $('customAccentColor').addEventListener('input', (event) => {
+    const accentColor = event.target.value.toLowerCase();
+    saveSettings({ accent: 'custom', accentColor });
+  });
+
+  $('customAccentHex').addEventListener('change', (event) => {
+    const input = event.target;
+    const accentColor = input.value.trim();
+    if (!window.OpenRailsTheme.isHexColour(accentColor)) {
+      input.setAttribute('aria-invalid', 'true');
+      $('customAccentHint').textContent = 'Enter a valid six-digit hex colour, such as #7ED6A5.';
+      return;
+    }
+    saveSettings({ accent: 'custom', accentColor: accentColor.toLowerCase() });
   });
 
   $('tickerToggle').addEventListener('change', (event) => {
