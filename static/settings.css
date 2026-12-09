@@ -138,6 +138,29 @@ html[data-theme="light"] .segmented button:hover { color: #1c2a36; }
 .swatch.active { border-color: #eaf1f7; box-shadow: 0 0 0 3px #ffffff26; }
 html[data-theme="light"] .swatch.active { border-color: #16232e; box-shadow: 0 0 0 3px #16232e1f; }
 
+.custom-accent-control {
+  flex: 0 1 300px;
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.custom-accent-control input[type="color"] {
+  width: 42px;
+  height: 38px;
+  padding: 3px;
+  border: 1px solid #2b3a4a;
+  border-radius: 9px;
+  background: #0d151e;
+  cursor: pointer;
+}
+.custom-accent-control .settings-input { min-width: 0; width: 100%; }
+.custom-accent-control .settings-hint { grid-column: 1 / -1; margin: 0; }
+html[data-theme="light"] .custom-accent-control input[type="color"] {
+  border-color: #d5dfe7;
+  background: #f6f9fb;
+}
+
 /* UX theme choices */
 
 .ux-options {
@@ -418,6 +441,7 @@ html[data-theme="light"] .about-actions { border-color: #e6edf2; }
   .segmented { width: 100%; }
   .segmented button { flex: 1; padding: 8px 6px; }
   .swatches { width: 100%; justify-content: flex-start; }
+  .custom-accent-control { flex: none; width: 100%; }
   .settings-select { width: 100%; }
   .field-row { flex-direction: column; align-items: stretch; }
   .settings-input { min-width: 0; width: 100%; }
