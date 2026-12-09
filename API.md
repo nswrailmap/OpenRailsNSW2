@@ -41,6 +41,9 @@ Vehicle records may include:
 | route_id | Route identifier |
 | route_name | Route short name |
 | route_long_name | Route long name |
+| route_color | Line colour as a six-digit hex value (without `#`) |
+| route_text_color | Suggested text colour for the line colour |
+| run_number | TfNSW run number taken from the trip identifier, when available |
 | destination | Destination |
 | trip_id | Trip identifier |
 | block_id | Block identifier |
@@ -103,7 +106,7 @@ request IP address and user agent; raw addresses are never stored.
 
 | Field | Description |
 |---|---|
-| version | Current app version, e.g. `0.6.0-alpha` |
+| version | Current app version, e.g. `0.6.1-alpha` |
 | views | Total page views |
 | visitors | Unique visitors across all time |
 | today_views | Page views today (Sydney time) |

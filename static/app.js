@@ -6,6 +6,15 @@ L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 19
 }).addTo(map);
 
+// At city-wide zoom levels the run-number labels would overlap, so the
+// markers collapse to small coloured dots until the user zooms in.
+function syncMarkerZoom() {
+  document.body.classList.toggle('markers-far', map.getZoom() <= 10);
+}
+
+map.on('zoomend', syncMarkerZoom);
+syncMarkerZoom();
+
 const markers = new Map();
 let selectedId = null;
 let selectedFilter = 'all';
@@ -22,22 +31,77 @@ function esc(value) {
 
 
 
+function normalizeColour(value) {
+  const raw = String(value ?? '').trim().replace(/^#/, '');
+  return /^[0-9a-f]{6}$/i.test(raw) ? `#${raw.toUpperCase()}` : null;
+}
+
+function lineColour(v) {
+  return normalizeColour(v.route_color) || '#6F818E';
+}
+
+function lineTextColour(value) {
+  const colour = normalizeColour(value) || '#6F818E';
+  const r = parseInt(colour.slice(1, 3), 16);
+  const g = parseInt(colour.slice(3, 5), 16);
+  const b = parseInt(colour.slice(5, 7), 16);
+  const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  return luminance > 0.62 ? '#0B1119' : '#FFFFFF';
+}
+
+function markerLabel(v) {
+  const run = String(v.run_number || '').trim();
+  if (run) return run;
+
+  const routeName = String(v.route_name || '').trim();
+  const lower = routeName.toLowerCase();
+  if (lower.includes('out of service')) return 'OOS';
+  if (lower.includes('non revenue')) return 'NR';
+  if (lower.includes('empty')) return 'ET';
+
+  for (const candidate of [routeName, String(v.route_id || '').trim()]) {
+    if (candidate && candidate.toLowerCase() !== 'none' && candidate.length <= 5) {
+      return candidate;
+    }
+  }
+  return '';
+}
+
 function markerIcon(v) {
-  const route = esc(v.route_name || v.route_id || 'TRAIN');
-  const destination = esc(v.destination || 'Unknown');
-  const trainClass = esc(v.vehicle_category_id || 'CLASS UNKNOWN');
+  const label = markerLabel(v);
+  const colour = lineColour(v);
+  const textColour = lineTextColour(colour);
   const compact = window.matchMedia('(max-width: 760px)').matches;
+  const demoClass = v.status === 'demo' ? 'demo' : '';
+
+  if (!label) {
+    return L.divIcon({
+      className: '',
+      html: `<div class="train-marker unknown ${demoClass}"
+                   style="--line-colour:${colour};--line-text:${textColour};"></div>`,
+      iconSize: [14, 14],
+      iconAnchor: [7, 7]
+    });
+  }
+
+  const height = compact ? 18 : 20;
+  const width = Math.round(Math.min(
+    68,
+    Math.max(28, label.length * (compact ? 7.6 : 8.4) + (compact ? 12 : 14))
+  ));
+  const tooltip = `${label} · ${v.route_name || v.route_id || 'Unknown route'} → ${v.destination || 'Unknown destination'}`;
 
   return L.divIcon({
     className: '',
     html: `
-      <div class="train-marker ${v.status === 'demo' ? 'demo' : ''}">
-        <span class="train-marker-route">${compact ? route : `${route} · ${destination}`}</span>
-        <span class="train-marker-destination">${trainClass}</span>
+      <div class="train-marker ${demoClass}"
+           style="--line-colour:${colour};--line-text:${textColour};"
+           title="${esc(tooltip)}">
+        <span class="train-marker-run">${esc(label)}</span>
       </div>
     `,
-    iconSize: compact ? [70, 30] : [125, 42],
-    iconAnchor: compact ? [35, 15] : [62, 21]
+    iconSize: [width, height],
+    iconAnchor: [width / 2, height / 2]
   });
 }
 
@@ -65,10 +129,21 @@ function formatDirection(bearing) {
 }
 
 function popupHtml(v) {
+  const colour = lineColour(v);
+  const textColour = lineTextColour(colour);
+  const route = v.route_name || v.route_id || 'Unknown route';
+  const destination = v.destination || v.label || 'Unknown destination';
+
   return `
-    <div class="popup-title">${esc(v.destination || v.label || v.id)}</div>
-    <div class="popup-muted">Live feed position</div>
+    <div class="popup-head">
+      <span class="popup-badge" style="background:${colour};color:${textColour};">${esc(markerLabel(v))}</span>
+      <div class="popup-heading">
+        <div class="popup-title">${esc(route)} → ${esc(destination)}</div>
+        <div class="popup-muted">${v.status === 'demo' ? 'Demo position' : 'Live feed position'}</div>
+      </div>
+    </div>
     <hr>
+    <div><b>Run number:</b> ${esc(v.run_number || '—')}</div>
     <div><b>Vehicle ID:</b> ${esc(v.id)}</div>
     <div><b>Route:</b> ${esc(v.route_name || v.route_id)}</div>
     <div><b>Route code:</b> ${esc(v.route_id)}</div>
@@ -83,7 +158,16 @@ function popupHtml(v) {
   `;
 }
 
-function selectVehicle(id) {
+function popupOptions() {
+  const mobile = window.matchMedia('(max-width: 760px)').matches;
+  return {
+    maxWidth: Math.min(300, window.innerWidth - 60),
+    autoPanPaddingTopLeft: L.point(10, mobile ? 58 : 16),
+    autoPanPaddingBottomRight: L.point(16, 16)
+  };
+}
+
+function selectVehicle(id, fromMarker = false) {
   selectedId = id;
 
   document.querySelectorAll('.vehicle-item').forEach(el => {
@@ -93,7 +177,9 @@ function selectVehicle(id) {
   const marker = markers.get(id);
   if (marker) {
     map.panTo(marker.getLatLng());
-    marker.openPopup();
+    // Leaflet's own popup click handler toggles the popup, so only force it
+    // open when the selection came from the sidebar or a station panel.
+    if (!fromMarker) marker.openPopup();
   }
 }
 
@@ -214,14 +300,14 @@ const visibleVehicles = vehicles.filter(v =>
         icon: markerIcon(v)
       }).addTo(map);
 
-      marker.on('click', () => selectVehicle(id));
+      marker.on('click', () => selectVehicle(id, true));
       markers.set(id, marker);
     } else {
       marker.setLatLng([v.latitude, v.longitude]);
       marker.setIcon(markerIcon(v));
     }
 
-    marker.bindPopup(popupHtml(v));
+    marker.bindPopup(popupHtml(v), popupOptions());
 
 const matchesSet = matchesTrainFilter(v);
 
@@ -387,7 +473,7 @@ async function loadStats() {
     const visitors = Number(stats.visitors || 0);
     const label = visitors === 1 ? 'visitor' : 'visitors';
     $('siteStats').textContent =
-      `v${stats.version || '0.6.0-alpha'} · ${visitors.toLocaleString()} ${label}`;
+      `v${stats.version || '0.6.1-alpha'} · ${visitors.toLocaleString()} ${label}`;
   } catch (err) {
     // Stats are optional; keep the static version label on failure.
   }

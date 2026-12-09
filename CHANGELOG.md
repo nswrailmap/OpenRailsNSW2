@@ -3,6 +3,30 @@
 All notable changes to **OpenRailsNSW** are recorded here. The project is in alpha, so
 versions use the `0.x.y-alpha` format and may include breaking changes.
 
+## [0.6.1-alpha] — 9 December 2026
+
+### Added
+
+- Compact train markers that show the TfNSW run number on a chip coloured by the
+  train line, replacing the large rectangular train boxes.
+- A neutral dot for vehicles without a run number or route, such as non-timetabled
+  movements, so they no longer add noise to the map.
+- Train popups that show the run number, route, line colour, destination, service
+  class, current stop and live position details.
+- `run_number`, `route_color` and `route_text_color` fields on `/api/vehicles`.
+
+### Changed
+
+- Markers collapse to small coloured dots at city-wide zoom levels, keeping the map
+  readable when zoomed out.
+- Mobile train popups auto-pan below the station search and scale to fit narrow
+  screens down to 320px wide.
+
+### Fixed
+
+- Clicking a train marker now reliably opens its information popup instead of opening
+  and immediately closing it.
+
 ## [0.6.0-alpha] — 8 December 2026
 
 ### Added

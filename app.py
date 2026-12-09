@@ -54,7 +54,7 @@ ALERT_REFRESH_SECONDS = max(30, int(os.getenv("ALERT_REFRESH_SECONDS", "60")))
 STATIC_RETRY_SECONDS = 300
 UPCOMING_ALERT_WINDOW = 72 * 3600
 
-APP_VERSION = "0.6.0-alpha"
+APP_VERSION = "0.6.1-alpha"
 BASE_DIR = Path(__file__).resolve().parent
 ANALYTICS_DB = Path(os.getenv("ANALYTICS_DB", BASE_DIR / "data" / "analytics.db"))
 
@@ -143,6 +143,16 @@ def _hms_seconds(value):
 def _hex_colour(value):
     value = (value or "").strip().lstrip("#")
     return value.upper() if re.fullmatch(r"[0-9A-Fa-f]{6}", value) else None
+
+
+def _run_number(trip_id):
+    """Return the TfNSW run number at the start of a trip id (e.g. 612V)."""
+    value = (trip_id or "").split(".", 1)[0].strip()
+    if not value or value.lower().startswith("nontimetabled"):
+        return None
+    # Revenue run numbers are short alphanumeric codes such as 612V, 285B,
+    # P462, SN33 or 22-B. Placeholders like 1--A are not useful on the map.
+    return value if re.fullmatch(r"[A-Za-z0-9]{1,5}(?:-[A-Za-z0-9])?", value) else None
 
 
 def _wheelchair(value):
@@ -643,6 +653,9 @@ def fetch_live_vehicles():
                 or route_id
             ),
             "route_long_name": route_info.get("route_long_name"),
+            "route_color": _hex_colour(route_info.get("route_color")),
+            "route_text_color": _hex_colour(route_info.get("route_text_color")),
+            "run_number": _run_number(trip_id),
             "destination": trip_info.get("trip_headsign"),
             "trip_id": trip_id,
             "block_id": trip_info.get("block_id"),
@@ -676,6 +689,10 @@ def demo_vehicles():
             "speed": None,
             "route_id": "DEMO-T1",
             "route_name": "Demo route",
+            "route_long_name": "Demo route",
+            "route_color": "6F818E",
+            "route_text_color": "FFFFFF",
+            "run_number": "DEMO",
             "destination": "Demo destination",
             "trip_id": "DEMO-TRIP-01",
             "start_date": None,
