@@ -56,6 +56,29 @@
   const ticker = $('eventTicker');
   const track = $('tickerTrack');
   const tagText = $('tickerTagText');
+  const tickerSlotMobile = $('tickerSlotMobile');
+  const tickerSlotDesktop = $('tickerSlotDesktop');
+  const mobileMq = window.matchMedia('(max-width: 760px)');
+
+  // On desktop the banner lives inside the sidebar; on mobile it stays in the
+  // strip below the top bar so it remains visible above the map.
+  function placeTicker() {
+    const slot = mobileMq.matches ? tickerSlotMobile : tickerSlotDesktop;
+    if (slot && ticker.parentElement !== slot) slot.appendChild(ticker);
+  }
+
+  placeTicker();
+  if (mobileMq.addEventListener) {
+    mobileMq.addEventListener('change', () => {
+      placeTicker();
+      syncMapSize();
+    });
+  } else if (mobileMq.addListener) {
+    mobileMq.addListener(() => {
+      placeTicker();
+      syncMapSize();
+    });
+  }
 
   function tickerLabel(events) {
     const categories = new Set(events.map((e) => String(e.category || 'event').toLowerCase()));

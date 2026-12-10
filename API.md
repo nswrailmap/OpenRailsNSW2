@@ -44,18 +44,59 @@ Vehicle records may include:
 | route_color | Line colour as a six-digit hex value (without `#`) |
 | route_text_color | Suggested text colour for the line colour |
 | run_number | TfNSW run number taken from the trip identifier, when available |
-| destination | Destination |
+| destination | Headsign shown for the trip |
+| final_destination | Last stop in the trip's timetable |
+| origin | First stop in the trip's timetable |
 | trip_id | Trip identifier |
+| trip_short_name | Public trip short name, when the feed provides one |
+| shape_id | GTFS shape identifier used to draw the route |
 | block_id | Block identifier |
 | vehicle_category_id | Vehicle category |
+| vehicle_category_name | Human-readable fleet name, e.g. `8 car Waratah` |
 | set_name | Train set name |
 | carriages | Number of carriages |
+| agency_id | GTFS agency identifier |
+| agency_name | Operator name, e.g. `Sydney Trains` |
 | start_date | Trip start date |
+| current_stop_sequence | Position of the current stop in the trip |
 | stop_id | Current or next stop identifier |
 | stop_name | Current or next stop name |
+| timestamp | Epoch seconds when the position was reported |
 | age_seconds | Seconds since the position was reported |
 
 Some fields may be unavailable.
+
+### `GET /api/journey`
+
+Returns the scheduled route for a tracked trip, using GTFS `shapes.txt` when available and
+falling back to the trip's stop coordinates.
+
+**Query parameters:** `trip_id` (required) — the `trip_id` from `/api/vehicles`.
+
+```json
+{
+  "status": "ok",
+  "trip_id": "1234",
+  "shape_id": "T1_1a",
+  "geometry": "shape",
+  "route_id": "T1",
+  "route_name": "T1",
+  "route_long_name": "North Shore & Western Line",
+  "route_color": "F99D1C",
+  "agency_name": "Sydney Trains",
+  "origin": "Central",
+  "destination": "Hornsby",
+  "headsign": "Hornsby",
+  "points": [[-33.883, 151.207], [-33.87, 151.2]]
+}
+```
+
+`geometry` is `shape` when the line follows the trip's section of `shapes.txt`, or `stops` when
+it connects the scheduled stops instead. Route-level shapes can cover branches and the full
+line, so the server clips them to the section between the trip's first and last stops and
+falls back to stop coordinates when the shape does not pass near both ends. `points` is a
+decimated list of `[latitude, longitude]` pairs. Responses are cached for one hour and return
+`503` while the timetable is still loading.
 
 ## Station API
 
@@ -106,7 +147,7 @@ request IP address and user agent; raw addresses are never stored.
 
 | Field | Description |
 |---|---|
-| version | Current app version, e.g. `0.6.1-alpha` |
+| version | Current app version, e.g. `0.7.0-alpha` |
 | views | Total page views |
 | visitors | Unique visitors across all time |
 | today_views | Page views today (Sydney time) |
@@ -232,6 +273,32 @@ written to disk or logs.
 ```json
 { "ok": true, "message": "OpenAI accepted the key and model 'gpt-4o-mini'.", "status": 200 }
 ```
+
+### `POST /api/ai/ask`
+
+Uses the visitor's own AI provider to approximate a train's position after it has stopped
+reporting for more than five minutes. The key is used for this one request and is never
+stored or logged. Rate-limited to 8 requests per minute per client.
+
+Body:
+
+```json
+{
+  "provider": "openai",
+  "model": "gpt-4o-mini",
+  "key": "your-key",
+  "base_url": "",
+  "prompt": "A live Sydney train has stopped reporting…"
+}
+```
+
+`prompt` is capped at 4,500 characters. The response contains the generated text:
+
+```json
+{ "ok": true, "text": "The train is most likely between…", "provider": "OpenAI" }
+```
+
+Errors return `ok: false` with a short `message`, and `429` when the client is rate-limited.
 
 ## Data refresh
 

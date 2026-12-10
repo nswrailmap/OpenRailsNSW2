@@ -20,6 +20,19 @@ let selectedId = null;
 let selectedFilter = 'all';
 let selectedCarriages = 'all';
 let tripVehicleIds = new Map();
+let vehicleCache = new Map();
+let trackedVehicleId = null;
+let trackedVehicle = null;
+let trackedReceivedAt = 0;
+let trackedAgeSeconds = 0;
+let trackedRouteLine = null;
+let trackedRouteCasing = null;
+let trackedRouteEnds = [];
+let aiRequestSerial = 0;
+let routeRequestSerial = 0;
+let lastOpenSidebarState = 'default';
+
+const sidebarMq = window.matchMedia('(max-width: 760px)');
 
 const $ = id => document.getElementById(id);
 
@@ -128,44 +141,118 @@ function formatDirection(bearing) {
   return directions[Math.round(Number(bearing) / 45) % 8];
 }
 
+function trainType(v) {
+  const name = String(v.vehicle_category_name || v.set_name || '').trim();
+  const code = String(v.vehicle_category_id || '').trim();
+  if (!name && !code) return 'Unknown train';
+  if (!code || name.toUpperCase().includes(code.toUpperCase())) return name || code;
+  return name ? `${name} (${code})` : code;
+}
+
+function operatorName(v) {
+  return String(v.agency_name || v.agency_id || '').trim() || 'Unknown operator';
+}
+
+function vehicleAgeSeconds(v) {
+  if (!v) return null;
+  const stamp = Number(v.timestamp);
+  if (Number.isFinite(stamp) && stamp > 0) {
+    return Math.max(0, Math.floor(Date.now() / 1000 - stamp));
+  }
+  if (v.age_seconds != null && Number.isFinite(Number(v.age_seconds))) {
+    const drift = trackedReceivedAt ? (Date.now() - trackedReceivedAt) / 1000 : 0;
+    return Math.max(0, Math.floor(Number(v.age_seconds) + drift));
+  }
+  return null;
+}
+
+function formatAge(seconds) {
+  if (seconds == null || !Number.isFinite(Number(seconds))) return 'Unknown';
+  const total = Math.max(0, Math.floor(Number(seconds)));
+  if (total < 60) return `${total}s`;
+  if (total < 3600) {
+    const mins = Math.floor(total / 60);
+    const secs = total % 60;
+    return `${mins}m ${String(secs).padStart(2, '0')}s`;
+  }
+  const hours = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  return `${hours}h ${String(mins).padStart(2, '0')}m`;
+}
+
+function ageClass(seconds) {
+  if (seconds == null) return 'fresh';
+  if (seconds >= 300) return 'stale';
+  if (seconds >= 120) return 'alert';
+  if (seconds >= 60) return 'warn';
+  return 'fresh';
+}
+
+function trackedClock(v) {
+  const stamp = Number(v && v.timestamp);
+  if (Number.isFinite(stamp) && stamp > 0) {
+    return new Date(stamp * 1000).toLocaleTimeString([], {
+      hour: '2-digit', minute: '2-digit', second: '2-digit'
+    });
+  }
+  return 'an unknown time';
+}
+
 function popupHtml(v) {
   const colour = lineColour(v);
   const textColour = lineTextColour(colour);
   const route = v.route_name || v.route_id || 'Unknown route';
-  const destination = v.destination || v.label || 'Unknown destination';
+  const destination = v.destination || v.final_destination || v.label || 'Unknown destination';
+  const age = vehicleAgeSeconds(v);
 
   return `
     <div class="popup-head">
       <span class="popup-badge" style="background:${colour};color:${textColour};">${esc(markerLabel(v))}</span>
       <div class="popup-heading">
         <div class="popup-title">${esc(route)} → ${esc(destination)}</div>
-        <div class="popup-muted">${v.status === 'demo' ? 'Demo position' : 'Live feed position'}</div>
+        <div class="popup-muted">${esc(operatorName(v))} · ${age == null ? 'update time unknown' : `${formatAge(age)} ago`}</div>
       </div>
     </div>
-    <hr>
-    <div><b>Run number:</b> ${esc(v.run_number || '—')}</div>
-    <div><b>Vehicle ID:</b> ${esc(v.id)}</div>
-    <div><b>Route:</b> ${esc(v.route_name || v.route_id)}</div>
-    <div><b>Route code:</b> ${esc(v.route_id)}</div>
-    <div><b>Destination:</b> ${esc(v.destination)}</div>
-    <div><b>Trip:</b> ${esc(v.trip_id)}</div>
-    <div><b>Current stop:</b> ${esc(v.stop_name || v.stop_id)}</div>
-    <div><b>Speed:</b> ${formatSpeed(v.speed)}</div>
-    <div><b>Direction:</b> ${formatDirection(v.bearing)}</div>
-    <div><b>Last update:</b> ${v.age_seconds == null ? 'Unknown' : `${v.age_seconds}s ago`}</div>
-	<div><b>Train class:</b> ${esc(v.vehicle_category_id || 'Unknown')}</div>
-<div><b>Block ID:</b> ${esc(v.block_id || 'Unknown')}</div>
+    <div class="popup-facts">
+      <div class="popup-fact"><span>Run number</span><strong>${esc(v.run_number || markerLabel(v) || '—')}</strong></div>
+      <div class="popup-fact"><span>Train type</span><strong>${esc(trainType(v))}</strong></div>
+      <div class="popup-fact"><span>Destination</span><strong>${esc(destination)}</strong></div>
+      <div class="popup-fact"><span>Speed</span><strong>${esc(formatSpeed(v.speed))}</strong></div>
+    </div>
+    <button class="popup-track" type="button" data-track-vehicle="${esc(v.id)}">more info</button>
   `;
 }
 
 function popupOptions() {
   const mobile = window.matchMedia('(max-width: 760px)').matches;
   return {
-    maxWidth: Math.min(300, window.innerWidth - 60),
+    maxWidth: Math.min(286, window.innerWidth - 52),
+    autoPan: true,
+    keepInView: true,
     autoPanPaddingTopLeft: L.point(10, mobile ? 58 : 16),
     autoPanPaddingBottomRight: L.point(16, 16)
   };
 }
+
+// Leaflet's automatic panning can leave a wide popup clipped when the marker
+// sits near the edge of a narrow map pane, so nudge the map horizontally as a
+// fallback once the popup has been measured.
+map.on('popupopen', () => {
+  window.setTimeout(() => {
+    const popupEl = document.querySelector('.leaflet-popup');
+    if (!popupEl) return;
+    const popupRect = popupEl.getBoundingClientRect();
+    const mapRect = map.getContainer().getBoundingClientRect();
+    const pad = 12;
+    let shift = 0;
+    if (popupRect.right > mapRect.right - pad) {
+      shift = popupRect.right - (mapRect.right - pad);
+    } else if (popupRect.left < mapRect.left + pad) {
+      shift = popupRect.left - (mapRect.left + pad);
+    }
+    if (shift) map.panBy([shift, 0], { animate: true });
+  }, 300);
+});
 
 function selectVehicle(id, fromMarker = false) {
   selectedId = id;
@@ -176,10 +263,417 @@ function selectVehicle(id, fromMarker = false) {
 
   const marker = markers.get(id);
   if (marker) {
-    map.panTo(marker.getLatLng());
+    if (!fromMarker) map.panTo(marker.getLatLng());
     // Leaflet's own popup click handler toggles the popup, so only force it
     // open when the selection came from the sidebar or a station panel.
     if (!fromMarker) marker.openPopup();
+  }
+}
+
+function showMapToast(message) {
+  const toast = $('toast');
+  if (!toast) return;
+  toast.textContent = message;
+  toast.classList.add('show');
+  window.clearTimeout(showMapToast.timer);
+  showMapToast.timer = window.setTimeout(() => toast.classList.remove('show'), 3200);
+}
+
+/* ---------------- Sidebar sizing ---------------- */
+
+function updateSidebarButtons() {
+  const body = document.body;
+  const expanded = body.classList.contains('sidebar-expanded');
+  const icon = $('sidebarExpandIcon');
+  const button = $('sidebarExpand');
+  if (icon) icon.textContent = expanded ? '‹' : '›';
+  if (button) {
+    button.setAttribute('aria-pressed', expanded ? 'true' : 'false');
+    button.title = expanded ? 'Restore sidebar width' : 'Expand sidebar to half screen';
+    button.setAttribute('aria-label', button.title);
+  }
+}
+
+// The grid transition takes 240ms, so wait for it to finish before telling
+// Leaflet the map has a new size. Measuring on the next frame catches the old
+// width and leaves the map only partly filled.
+function scheduleMapResize(delay = 280) {
+  window.clearTimeout(scheduleMapResize.timer);
+  scheduleMapResize.timer = window.setTimeout(() => {
+    map.invalidateSize({ animate: false });
+  }, delay);
+}
+
+function setSidebarState(state) {
+  if (sidebarMq.matches) return;
+
+  const body = document.body;
+  if (state === 'toggle') {
+    state = body.classList.contains('sidebar-expanded') ? 'default' : 'expanded';
+  } else if (state === 'restore') {
+    state = lastOpenSidebarState || 'default';
+  }
+
+  if (state === 'default' || state === 'expanded') {
+    lastOpenSidebarState = state;
+  }
+
+  body.classList.toggle('sidebar-expanded', state === 'expanded');
+  body.classList.toggle('sidebar-min', state === 'min');
+  updateSidebarButtons();
+  scheduleMapResize();
+}
+
+/* ---------------- Tracked train panel ---------------- */
+
+function clearTrackedRoute() {
+  [trackedRouteCasing, trackedRouteLine, ...trackedRouteEnds].forEach((layer) => {
+    if (layer && map.hasLayer(layer)) map.removeLayer(layer);
+  });
+  trackedRouteCasing = null;
+  trackedRouteLine = null;
+  trackedRouteEnds = [];
+}
+
+function renderTrainPanel(v, resetAi = false) {
+  const panel = $('trainPanel');
+  if (!panel) return;
+  if (!v) {
+    panel.hidden = true;
+    return;
+  }
+
+  const colour = lineColour(v);
+  const destination = v.final_destination || v.destination || 'Unknown destination';
+  const badge = $('tpBadge');
+
+  badge.style.background = colour;
+  badge.style.color = lineTextColour(colour);
+  badge.textContent = markerLabel(v) || v.run_number || 'TRN';
+  $('tpName').textContent = trainType(v);
+  $('tpRoute').textContent =
+    `${v.route_name || v.route_id || 'Unknown route'} → ${destination}`;
+  $('tpRun').textContent = v.run_number || '—';
+  $('tpType').textContent = trainType(v);
+  $('tpCompany').textContent = operatorName(v);
+  $('tpSpeed').textContent = formatSpeed(v.speed);
+  $('tpOrigin').textContent = v.origin || 'Unknown';
+  $('tpDest').textContent = destination;
+
+  panel.hidden = false;
+
+  if (resetAi) {
+    const aiBox = $('tpAi');
+    aiBox.hidden = true;
+    aiBox.innerHTML = '';
+    $('tpStatus').textContent = 'Route drawn on the map.';
+    $('sideHeadTitle').textContent =
+      `Tracking ${v.run_number || markerLabel(v) || 'train'}`;
+  }
+
+  updateTrackedAge();
+}
+
+function updateTrackedAge() {
+  if (!trackedVehicle || !trackedVehicleId) return;
+
+  const age = vehicleAgeSeconds(trackedVehicle);
+  trackedAgeSeconds = age;
+  const button = $('tpAge');
+  if (!button) return;
+
+  ['fresh', 'warn', 'alert', 'stale'].forEach((name) => button.classList.remove(name));
+  button.classList.add(ageClass(age));
+
+  const clock = trackedClock(trackedVehicle);
+  const suffix = age == null ? 'age unknown' : `${formatAge(age)} ago`;
+  $('tpAgeText').textContent = `Last tracked ${clock} · ${suffix}`;
+  button.title = age != null && age >= 300
+    ? 'Ask AI for approximate information'
+    : 'AI estimates are available after 5 minutes without an update';
+}
+
+function mobileFitDelay() {
+  // The mobile sheet animates open, so measure its height once it has settled.
+  return sidebarMq.matches ? 360 : 280;
+}
+
+async function drawTrackedJourney(v) {
+  clearTrackedRoute();
+  const requestId = ++routeRequestSerial;
+
+  if (!v.trip_id) {
+    $('tpStatus').textContent = 'No timetable route is available for this train.';
+    return;
+  }
+
+  try {
+    const response = await fetch(
+      '/api/journey?trip_id=' + encodeURIComponent(v.trip_id),
+      { cache: 'no-store' }
+    );
+    if (requestId !== routeRequestSerial || trackedVehicleId !== String(v.id)) return;
+
+    if (!response.ok) {
+      $('tpStatus').textContent = response.status === 503
+        ? 'Timetable data is still loading. Route line will appear shortly.'
+        : 'Route line is unavailable for this trip.';
+      return;
+    }
+
+    const data = await response.json();
+    if (requestId !== routeRequestSerial || trackedVehicleId !== String(v.id)) return;
+
+    if (data.origin) {
+      $('tpOrigin').textContent = data.origin;
+      if (trackedVehicle) trackedVehicle.origin = data.origin;
+    }
+    if (data.destination) {
+      $('tpDest').textContent = data.destination;
+      if (trackedVehicle) trackedVehicle.final_destination = data.destination;
+    }
+
+    const points = Array.isArray(data.points) ? data.points : [];
+    if (points.length < 2) {
+      $('tpStatus').textContent = 'No route geometry is available for this trip.';
+      return;
+    }
+
+    const colour = lineColour(v);
+    trackedRouteCasing = L.polyline(points, {
+      color: '#071019',
+      weight: 9,
+      opacity: .55,
+      interactive: false,
+      lineCap: 'round',
+      lineJoin: 'round'
+    }).addTo(map);
+
+    trackedRouteLine = L.polyline(points, {
+      color: colour,
+      weight: 5,
+      opacity: .95,
+      interactive: false,
+      lineCap: 'round',
+      lineJoin: 'round'
+    }).addTo(map);
+
+    trackedRouteEnds = [
+      {
+        point: points[0],
+        label: `Came from ${data.origin || 'origin'}`
+      },
+      {
+        point: points[points.length - 1],
+        label: `Going to ${data.destination || 'destination'}`
+      }
+    ].map((end) => L.circleMarker(end.point, {
+      radius: 5,
+      color: '#eaf1f7',
+      weight: 2,
+      fillColor: colour,
+      fillOpacity: 1,
+      interactive: false
+    }).bindTooltip(end.label).addTo(map));
+
+    $('tpStatus').textContent = data.geometry === 'shape'
+      ? 'Scheduled route drawn on the map.'
+      : 'Scheduled stops drawn on the map.';
+
+    window.setTimeout(() => {
+      if (requestId !== routeRequestSerial || !trackedRouteLine) return;
+      map.invalidateSize({ animate: false });
+
+      const mobile = sidebarMq.matches;
+      let bottomPad = 24;
+      if (mobile) {
+        const sheet = $('sidebar');
+        const mapRect = map.getContainer().getBoundingClientRect();
+        const sheetTop = sheet ? sheet.getBoundingClientRect().top : 0;
+        if (document.body.classList.contains('sheet-open') && sheetTop > mapRect.top) {
+          bottomPad = Math.max(24, mapRect.bottom - sheetTop + 16);
+        }
+      }
+
+      map.fitBounds(trackedRouteLine.getBounds(), {
+        paddingTopLeft: [mobile ? 20 : 40, mobile ? 64 : 90],
+        paddingBottomRight: [mobile ? 20 : 40, bottomPad]
+      });
+    }, mobileFitDelay());
+  } catch (err) {
+    if (requestId !== routeRequestSerial) return;
+    $('tpStatus').textContent = 'Route line is unavailable right now.';
+  }
+}
+
+async function trackVehicle(id) {
+  const key = String(id);
+  const vehicle = vehicleCache.get(key);
+  if (!vehicle) {
+    showMapToast('Train information is not available yet.');
+    return;
+  }
+
+  trackedVehicleId = key;
+  trackedVehicle = vehicle;
+  trackedReceivedAt = Date.now();
+  selectedId = key;
+  aiRequestSerial += 1;
+  document.body.classList.add('tracking-train');
+
+  if (!sidebarMq.matches) setSidebarState('expanded');
+  renderTrainPanel(vehicle, true);
+  map.closePopup();
+
+  if (sidebarMq.matches) {
+    window.dispatchEvent(new CustomEvent('orails:track-train', { detail: { id: key } }));
+  }
+
+  await drawTrackedJourney(vehicle);
+}
+
+function stopTracking() {
+  trackedVehicleId = null;
+  trackedVehicle = null;
+  trackedReceivedAt = 0;
+  trackedAgeSeconds = null;
+  aiRequestSerial += 1;
+  routeRequestSerial += 1;
+  clearTrackedRoute();
+
+  document.body.classList.remove('tracking-train');
+  const panel = $('trainPanel');
+  if (panel) panel.hidden = true;
+  $('sideHeadTitle').textContent = 'Network overview';
+
+  if (sidebarMq.matches) {
+    window.dispatchEvent(new CustomEvent('orails:track-stop'));
+  }
+}
+
+/* ---------------- AI approximate information ---------------- */
+
+function readAiSettings() {
+  try {
+    return JSON.parse(localStorage.getItem('orails.ai') || '{}') || {};
+  } catch (err) {
+    return {};
+  }
+}
+
+function aiConfigured(ai) {
+  return Boolean(
+    ai &&
+    ai.key &&
+    ai.model &&
+    ['openai', 'gemini', 'openrouter', 'custom'].includes(ai.provider || 'openai')
+  );
+}
+
+function showAiUnavailable() {
+  const box = $('tpAi');
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="tp-ai-head">Approximate information</div>
+    <p class="tp-ai-note">Last tracked at ${esc(trackedClock(trackedVehicle))}. No AI provider is linked to this browser yet.</p>
+    <a class="tp-ai-link" href="/settings#ai">link ai provider for approximate infomation</a>
+  `;
+}
+
+function showAiLoading() {
+  const box = $('tpAi');
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="tp-ai-head">Approximate information</div>
+    <p class="tp-ai-note">Contacting your AI provider for an approximate update…</p>
+  `;
+}
+
+function showAiError(message) {
+  const box = $('tpAi');
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="tp-ai-head">Approximate information</div>
+    <p class="tp-ai-error">${esc(message || 'The AI provider could not answer right now.')}</p>
+    <p class="tp-ai-disclaimer">Your key is only used for this request and is not stored by the server.</p>
+  `;
+}
+
+function showAiResult(text, ai) {
+  const box = $('tpAi');
+  const provider = ai && ai.provider ? ai.provider : 'your provider';
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="tp-ai-head">AI approximation · ${esc(provider)}</div>
+    <p>${esc(text)}</p>
+    <p class="tp-ai-disclaimer">Generated from the last known position. This is an approximation, not a live TfNSW prediction.</p>
+  `;
+}
+
+async function requestApproxInfo() {
+  if (!trackedVehicle) return;
+
+  if (trackedAgeSeconds == null || trackedAgeSeconds < 300) {
+    showMapToast('AI estimates are available after 5 minutes without an update.');
+    return;
+  }
+
+  const ai = readAiSettings();
+  if (!aiConfigured(ai)) {
+    showAiUnavailable();
+    return;
+  }
+
+  const serial = ++aiRequestSerial;
+  showAiLoading();
+  $('tpStatus').textContent = 'Asking your AI provider for an approximation…';
+
+  const v = trackedVehicle;
+  const age = trackedAgeSeconds;
+  const prompt = [
+    'A live Sydney train has stopped reporting on a public tracking map.',
+    'Write a cautious 2-3 sentence approximate update for a passenger. Do not claim to know its exact current location; describe where it most likely is between the listed stops and what to expect. Make clear that this is an AI approximation.',
+    '',
+    `Run number: ${v.run_number || 'unknown'}`,
+    `Train type: ${trainType(v)}`,
+    `Operator: ${operatorName(v)}`,
+    `Route: ${v.route_name || v.route_id || 'unknown'}`,
+    `Came from: ${v.origin || 'unknown'}`,
+    `Going to: ${v.final_destination || v.destination || 'unknown'}`,
+    `Last known stop: ${v.stop_name || v.stop_id || 'unknown'}`,
+    `Last tracked: ${trackedClock(v)} (${formatAge(age)} ago)`,
+    `Last reported speed: ${formatSpeed(v.speed)}`,
+    `Direction: ${formatDirection(v.bearing)}`,
+    `Last known coordinates: ${v.latitude}, ${v.longitude}`
+  ].join('\n');
+
+  try {
+    const response = await fetch('/api/ai/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider: ai.provider,
+        model: ai.model,
+        key: ai.key,
+        base_url: ai.baseUrl || '',
+        prompt
+      })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (serial !== aiRequestSerial) return;
+
+    if (!response.ok || !data.ok) {
+      $('tpStatus').textContent = 'AI approximation unavailable.';
+      showAiError(data.message || `AI request failed (${response.status}).`);
+      return;
+    }
+
+    showAiResult(data.text, ai);
+    $('tpStatus').textContent = 'AI approximation shown below.';
+  } catch (err) {
+    if (serial !== aiRequestSerial) return;
+    $('tpStatus').textContent = 'AI approximation unavailable.';
+    showAiError('Could not reach the AI provider.');
   }
 }
 
@@ -237,6 +731,17 @@ function renderVehicles(data) {
   tripVehicleIds = new Map(
     vehicles.filter(v => v.trip_id).map(v => [v.trip_id, String(v.id)])
   );
+  vehicleCache = new Map(vehicles.map(v => [String(v.id), v]));
+
+  if (trackedVehicleId) {
+    const latest = vehicleCache.get(trackedVehicleId);
+    if (latest) {
+      trackedVehicle = latest;
+      trackedReceivedAt = Date.now();
+      renderTrainPanel(latest);
+    }
+  }
+
   const carriageFilter = $('carriageFilter');
 
 const carriages = [...new Set(
@@ -473,7 +978,7 @@ async function loadStats() {
     const visitors = Number(stats.visitors || 0);
     const label = visitors === 1 ? 'visitor' : 'visitors';
     $('siteStats').textContent =
-      `v${stats.version || '0.6.1-alpha'} · ${visitors.toLocaleString()} ${label}`;
+      `v${stats.version || '0.7.0-alpha'} · ${visitors.toLocaleString()} ${label}`;
   } catch (err) {
     // Stats are optional; keep the static version label on failure.
   }
@@ -483,6 +988,41 @@ $('carriageFilter').addEventListener('change', event => {
   selectedCarriages = event.target.value;
   loadVehicles(true);
 });
+
+/* ---------------- Train menu, sidebar and tracking events ---------------- */
+
+document.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-track-vehicle]');
+  if (!button) return;
+  event.preventDefault();
+  event.stopPropagation();
+  trackVehicle(button.dataset.trackVehicle);
+});
+
+if ($('tpAge')) $('tpAge').addEventListener('click', requestApproxInfo);
+if ($('tpClose')) $('tpClose').addEventListener('click', stopTracking);
+if ($('tpStop')) $('tpStop').addEventListener('click', stopTracking);
+if ($('sidebarExpand')) {
+  $('sidebarExpand').addEventListener('click', () => setSidebarState('toggle'));
+}
+if ($('sidebarMinimise')) {
+  $('sidebarMinimise').addEventListener('click', () => setSidebarState('min'));
+}
+if ($('sidebarRestore')) {
+  $('sidebarRestore').addEventListener('click', () => setSidebarState('restore'));
+}
+
+sidebarMq.addEventListener('change', () => {
+  if (sidebarMq.matches) {
+    document.body.classList.remove('sidebar-expanded', 'sidebar-min');
+  }
+  updateSidebarButtons();
+  scheduleMapResize(320);
+});
+
+updateSidebarButtons();
+setInterval(updateTrackedAge, 1000);
+
 loadVehicles();
 loadStats();
 setInterval(loadVehicles, 15000);

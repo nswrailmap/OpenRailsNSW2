@@ -3,6 +3,39 @@
 All notable changes to **OpenRailsNSW** are recorded here. The project is in alpha, so
 versions use the `0.x.y-alpha` format and may include breaking changes.
 
+## [0.7.0-alpha] — 10 December 2026
+
+### Added
+
+- Train menu on the map with the run number, train type, destination and speed, plus a
+  **more info** button that starts tracking the service.
+- Tracked-train panel in the sidebar showing the set type, operator, run number, origin,
+  destination and speed.
+- Scheduled route line drawn on the map from GTFS shapes, with a stop-connecting fallback,
+  and markers for where the train came from and where it is going.
+- Last-tracked age indicator that turns yellow after one minute, orange after two and red
+  after five.
+- AI approximation for trains silent for more than five minutes, using the visitor's own
+  provider from settings. Browsers without a provider get a link to `/settings#ai`.
+- `GET /api/journey` for route geometry and endpoints, and `POST /api/ai/ask` for one-off
+  approximations without storing the visitor's key.
+- Extra `/api/vehicles` fields: `agency_id`, `agency_name`, `vehicle_category_name`,
+  `origin`, `final_destination`, `shape_id` and `trip_short_name`.
+
+### Changed
+
+- The heritage banner now lives at the top of the sidebar on desktop instead of in a strip
+  above the map. On mobile it stays below the top bar so the map keeps its height.
+- The desktop sidebar can expand to about half the screen or collapse to a narrow rail, and
+  the same controls remain available while tracking a train.
+- Train popups are now compact menus rather than a long list of technical fields.
+- Entering a track link opens the expanded sidebar on desktop and the train sheet on mobile.
+
+### Fixed
+
+- Wide train popups near the edge of the map are nudged back into view so their controls
+  stay clickable.
+
 ## [0.6.1-alpha] — 9 December 2026
 
 ### Added

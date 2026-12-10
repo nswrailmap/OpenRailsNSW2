@@ -8,6 +8,7 @@ import hashlib
 import html
 import ipaddress
 import json
+import math
 import secrets
 import socket
 import sqlite3
@@ -54,7 +55,7 @@ ALERT_REFRESH_SECONDS = max(30, int(os.getenv("ALERT_REFRESH_SECONDS", "60")))
 STATIC_RETRY_SECONDS = 300
 UPCOMING_ALERT_WINDOW = 72 * 3600
 
-APP_VERSION = "0.6.1-alpha"
+APP_VERSION = "0.7.0-alpha"
 BASE_DIR = Path(__file__).resolve().parent
 ANALYTICS_DB = Path(os.getenv("ANALYTICS_DB", BASE_DIR / "data" / "analytics.db"))
 
@@ -70,6 +71,9 @@ KEY_TEST_WINDOW = 60
 KEY_TEST_MAX = 10
 AI_TEST_WINDOW = 60
 AI_TEST_MAX = 12
+AI_ASK_WINDOW = 60
+AI_ASK_MAX = 8
+AI_ASK_MAX_CHARS = 4500
 AI_PROVIDER_ENDPOINTS = {
     "openai": "https://api.openai.com/v1",
     "openrouter": "https://openrouter.ai/api/v1",
@@ -97,6 +101,8 @@ station_routes = {}      # station id -> set of route ids that stop there
 trip_schedules = {}      # trip id -> (stop ids, arrival secs, departure secs)
 vehicle_categories = {}  # vehicle category id -> official name
 trip_passes = {}         # trip id -> [(station id, stop id, arrival, departure)]
+agency_lookup = {}       # agency id -> operator name
+shape_lookup = {}        # shape id -> [(lat, lon), ...] ordered along the route
 static_loaded_at = 0
 static_error = None
 _static_failed_at = 0
@@ -344,6 +350,7 @@ def _download_static_gtfs():
     global route_lookup, trip_lookup, stop_lookup, static_loaded_at
     global station_lookup, stop_to_station, platform_labels, station_routes
     global trip_schedules, vehicle_categories, trip_passes
+    global agency_lookup, shape_lookup
 
     response = requests.get(
         SCHEDULE_URL,
@@ -372,6 +379,8 @@ def _download_static_gtfs():
         trips = read_table("trips.txt")
         stops = read_table("stops.txt")
         categories = read_table("vehicle_categories.txt")
+        agencies = read_table("agency.txt")
+        shapes = read_table("shapes.txt")
 
         new_routes = {row["route_id"]: row for row in routes}
         new_trips = {row["trip_id"]: row for row in trips}
@@ -379,6 +388,29 @@ def _download_static_gtfs():
         new_categories = {
             row["vehicle_category_id"]: row["vehicle_category_name"]
             for row in categories
+        }
+        new_agencies = {
+            row["agency_id"]: (row.get("agency_name") or row["agency_id"])
+            for row in agencies
+        }
+
+        # Shapes arrive ordered by shape_id and shape_pt_sequence. Keep them as
+        # compact lat/lon tuples so the map can draw a selected train's route.
+        new_shapes = defaultdict(list)
+        for row in shapes:
+            shape_id = (row.get("shape_id") or "").strip()
+            lat = _to_float(row.get("shape_pt_lat"))
+            lon = _to_float(row.get("shape_pt_lon"))
+            if not shape_id or lat is None or lon is None:
+                continue
+            try:
+                sequence = int(row.get("shape_pt_sequence") or 0)
+            except (TypeError, ValueError):
+                sequence = 0
+            new_shapes[shape_id].append((sequence, lat, lon))
+        new_shapes = {
+            shape_id: [(lat, lon) for _, lat, lon in sorted(points)]
+            for shape_id, points in new_shapes.items()
         }
 
         new_stations, new_mapping, new_labels = build_stations(stops)
@@ -397,12 +429,15 @@ def _download_static_gtfs():
     trip_schedules = new_trip_schedules
     vehicle_categories = new_categories
     trip_passes = new_trip_passes
+    agency_lookup = new_agencies
+    shape_lookup = new_shapes
     static_loaded_at = time.time()
 
     print(
         f"Loaded {len(route_lookup)} routes, "
         f"{len(trip_lookup)} trips, {len(stop_lookup)} stops, "
-        f"{len(station_lookup)} stations and "
+        f"{len(station_lookup)} stations, "
+        f"{len(shape_lookup)} route shapes and "
         f"{sum(len(v) for v in trip_passes.values())} passing calls."
     )
 
@@ -584,6 +619,121 @@ def get_clean_stop_name(stop_id, stop_info):
     return stop_id.split(".")[0].replace("_", " ")
 
 
+def _trip_stop_name(stop_id):
+    """Readable station name for a stop in the static timetable."""
+    if not stop_id:
+        return None
+    stop_info = stop_lookup.get(stop_id, {})
+    name = get_clean_stop_name(stop_id, stop_info)
+    return _station_display_name(name) or name or None
+
+
+def _trip_endpoints(trip_id):
+    """Return (first stop, last stop) for a trip, or (None, None)."""
+    entry = trip_schedules.get(trip_id)
+    if not entry or not entry[0]:
+        return None, None
+    stop_ids = entry[0]
+    return _trip_stop_name(stop_ids[0]), _trip_stop_name(stop_ids[-1])
+
+
+def _point_distance_km(a, b):
+    """Approximate distance between two (lat, lon) pairs."""
+    lat1, lon1 = a
+    lat2, lon2 = b
+    dy = (lat1 - lat2) * 111.32
+    dx = (lon1 - lon2) * 111.32 * math.cos(math.radians((lat1 + lat2) / 2))
+    return math.hypot(dx, dy)
+
+
+def _trip_endpoint_points(trip_id):
+    """Return the coordinates of the first and last scheduled stops."""
+    entry = trip_schedules.get(trip_id)
+    if not entry or not entry[0]:
+        return None, None
+
+    def coords(stop_id):
+        stop = stop_lookup.get(stop_id) or {}
+        lat = _to_float(stop.get("stop_lat"))
+        lon = _to_float(stop.get("stop_lon"))
+        if lat is None or lon is None:
+            return None
+        return (lat, lon)
+
+    return coords(entry[0][0]), coords(entry[0][-1])
+
+
+def _shape_slice(shape_id, start_pt, end_pt, limit=900):
+    """Clip a route-level shape to the section a trip actually travels.
+
+    TfNSW shapes are stored per route pattern, so a single shape can cover
+    branches and the full line. Draw only the section between the trip's first
+    and last stops, and fall back to scheduled stops when the shape does not
+    pass close to both endpoints.
+    """
+    points = shape_lookup.get(shape_id) or []
+    if len(points) < 2 or not start_pt or not end_pt:
+        return []
+
+    def nearest(target):
+        best_index = 0
+        best_distance = float("inf")
+        for index, candidate in enumerate(points):
+            distance = _point_distance_km(target, candidate)
+            if distance < best_distance:
+                best_index = index
+                best_distance = distance
+        return best_index, best_distance
+
+    start_index, start_distance = nearest(start_pt)
+    end_index, end_distance = nearest(end_pt)
+    if start_distance > 1.5 or end_distance > 1.5 or start_index == end_index:
+        return []
+
+    if start_index <= end_index:
+        segment = points[start_index:end_index + 1]
+    else:
+        segment = list(reversed(points[end_index:start_index + 1]))
+
+    if len(segment) > limit:
+        stride = len(segment) / float(limit)
+        sampled = [segment[min(len(segment) - 1, int(i * stride))]
+                   for i in range(limit)]
+        if sampled[-1] != segment[-1]:
+            sampled.append(segment[-1])
+        segment = sampled
+
+    return [[round(lat, 6), round(lon, 6)] for lat, lon in segment]
+
+
+def _trip_stop_points(trip_id, limit=900):
+    """Fallback route line built from the trip's scheduled stops."""
+    entry = trip_schedules.get(trip_id)
+    if not entry:
+        return []
+
+    points = []
+    for stop_id in entry[0]:
+        stop = stop_lookup.get(stop_id) or {}
+        lat = _to_float(stop.get("stop_lat"))
+        lon = _to_float(stop.get("stop_lon"))
+        if lat is None or lon is None:
+            continue
+        point = (lat, lon)
+        if not points or points[-1] != point:
+            points.append(point)
+
+    if len(points) > limit:
+        stride = len(points) / float(limit)
+        sampled = [points[min(len(points) - 1, int(i * stride))]
+                   for i in range(limit)]
+        if sampled[-1] != points[-1]:
+            sampled.append(points[-1])
+        points = sampled
+
+    return [[round(lat, 6), round(lon, 6)] for lat, lon in points]
+
+
 # ---------------------------------------------------------------------------
 # Live vehicles
 # ---------------------------------------------------------------------------
@@ -633,6 +783,8 @@ def fetch_live_vehicles():
 
         route_info = route_lookup.get(route_id, {})
         stop_info = stop_lookup.get(stop_id, {})
+        origin, final_destination = _trip_endpoints(trip_id)
+        agency_id = route_info.get("agency_id")
 
         timestamp = int(vp.timestamp) if vp.HasField("timestamp") else None
         age = max(0, int(time.time()) - timestamp) if timestamp else None
@@ -656,12 +808,21 @@ def fetch_live_vehicles():
             "route_color": _hex_colour(route_info.get("route_color")),
             "route_text_color": _hex_colour(route_info.get("route_text_color")),
             "run_number": _run_number(trip_id),
-            "destination": trip_info.get("trip_headsign"),
+            "destination": (
+                trip_info.get("trip_headsign") or final_destination
+            ),
+            "final_destination": final_destination,
+            "origin": origin,
             "trip_id": trip_id,
+            "trip_short_name": trip_info.get("trip_short_name") or None,
+            "shape_id": trip_info.get("shape_id") or None,
             "block_id": trip_info.get("block_id"),
             "vehicle_category_id": category,
+            "vehicle_category_name": _category_name(category),
             "set_name": train_details["set_name"],
             "carriages": train_details["carriages"],
+            "agency_id": agency_id,
+            "agency_name": agency_lookup.get(agency_id) or agency_id,
             "start_date": trip.start_date if trip and trip.start_date else None,
             "current_stop_sequence": (
                 vp.current_stop_sequence
@@ -694,7 +855,18 @@ def demo_vehicles():
             "route_text_color": "FFFFFF",
             "run_number": "DEMO",
             "destination": "Demo destination",
+            "final_destination": "Demo destination",
+            "origin": "Demo origin",
             "trip_id": "DEMO-TRIP-01",
+            "trip_short_name": None,
+            "shape_id": None,
+            "block_id": None,
+            "vehicle_category_id": "AM",
+            "vehicle_category_name": "Demo train",
+            "set_name": "Demo set",
+            "carriages": 8,
+            "agency_id": "OpenRailsNSW",
+            "agency_name": "OpenRailsNSW",
             "start_date": None,
             "current_stop_sequence": None,
             "stop_id": None,
@@ -2211,6 +2383,25 @@ def _ai_test_allowed(ip):
         return True
 
 
+_ai_ask_hits = {}
+_ai_ask_lock = threading.Lock()
+
+
+def _ai_ask_allowed(ip):
+    now = time.time()
+    with _ai_ask_lock:
+        hits = [
+            stamp for stamp in _ai_ask_hits.get(ip, [])
+            if now - stamp < AI_ASK_WINDOW
+        ]
+        if len(hits) >= AI_ASK_MAX:
+            _ai_ask_hits[ip] = hits
+            return False
+        hits.append(now)
+        _ai_ask_hits[ip] = hits
+        return True
+
+
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
@@ -2238,6 +2429,61 @@ def settings_page():
 def vehicles():
     data = get_vehicle_data()
     return jsonify({**data, "refresh_seconds": REFRESH_SECONDS})
+
+
+@app.get("/api/journey")
+def journey():
+    """Route geometry and endpoints for a tracked trip."""
+    ensure_static_loaded_async()
+
+    trip_id = str(request.args.get("trip_id") or "").strip()[:200]
+    if not trip_id:
+        return jsonify({"status": "bad_request", "message": "trip_id is required."}), 400
+
+    trip_info = trip_lookup.get(trip_id)
+    if not trip_info:
+        if not trip_lookup:
+            return jsonify({
+                "status": "loading",
+                "message": static_error or "Timetable data is still loading.",
+            }), 503
+        return jsonify({
+            "status": "not_found",
+            "message": "That trip is not in the current timetable.",
+        }), 404
+
+    route_id = trip_info.get("route_id")
+    route_info = route_lookup.get(route_id, {})
+    agency_id = route_info.get("agency_id")
+    origin, final_destination = _trip_endpoints(trip_id)
+    shape_id = trip_info.get("shape_id")
+    origin_point, destination_point = _trip_endpoint_points(trip_id)
+    points = _shape_slice(shape_id, origin_point, destination_point)
+    geometry = "shape" if points else "stops"
+    if not points:
+        points = _trip_stop_points(trip_id)
+
+    response = jsonify({
+        "status": "ok",
+        "trip_id": trip_id,
+        "shape_id": shape_id,
+        "geometry": geometry,
+        "route_id": route_id,
+        "route_name": (
+            route_info.get("route_short_name")
+            or route_info.get("route_long_name")
+            or route_id
+        ),
+        "route_long_name": route_info.get("route_long_name"),
+        "route_color": _hex_colour(route_info.get("route_color")),
+        "agency_name": agency_lookup.get(agency_id) or agency_id,
+        "origin": origin,
+        "destination": final_destination or trip_info.get("trip_headsign"),
+        "headsign": trip_info.get("trip_headsign"),
+        "points": points,
+    })
+    response.headers["Cache-Control"] = "public, max-age=3600"
+    return response
 
 
 @app.get("/api/status")
@@ -2547,6 +2793,142 @@ def ai_test():
         )
     except ValueError as exc:
         return jsonify({"ok": False, "message": str(exc)}), 400
+
+
+@app.post("/api/ai/ask")
+def ai_ask():
+    """One-off AI request using a visitor-supplied key.
+
+    Used for approximate information when a train has stopped reporting. The
+    key is used for this request only and is never written to disk or logs.
+    """
+    ip = _client_ip()
+    if not _ai_ask_allowed(ip):
+        return jsonify({
+            "ok": False,
+            "message": "Too many AI requests. Try again in a minute.",
+        }), 429
+
+    payload = request.get_json(silent=True) or {}
+    provider = str(payload.get("provider") or "").strip().lower()
+    model = _clean(payload.get("model"), 120)
+    key = str(payload.get("key") or "").strip()
+    base_url = str(payload.get("base_url") or "").strip()
+    prompt = str(payload.get("prompt") or "").strip()
+
+    if provider not in ("openai", "gemini", "openrouter", "custom"):
+        return jsonify({"ok": False, "message": "Choose a supported AI provider."}), 400
+    if not model:
+        return jsonify({"ok": False, "message": "A model name is required."}), 400
+    if not AI_KEY_PATTERN.fullmatch(key):
+        return jsonify({
+            "ok": False,
+            "message": "That does not look like a valid API key.",
+        }), 400
+    if not prompt:
+        return jsonify({"ok": False, "message": "A prompt is required."}), 400
+    if len(prompt) > AI_ASK_MAX_CHARS:
+        return jsonify({"ok": False, "message": "That prompt is too long."}), 400
+
+    label = {
+        "openai": "OpenAI",
+        "gemini": "Gemini",
+        "openrouter": "OpenRouter",
+        "custom": "the custom provider",
+    }[provider]
+
+    try:
+        if provider == "gemini":
+            endpoint = (
+                "https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{quote(model, safe='')}:generateContent"
+            )
+            response = requests.post(
+                endpoint,
+                params={"key": key},
+                json={
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {
+                        "temperature": 0.3,
+                        "maxOutputTokens": 380,
+                    },
+                },
+                timeout=45,
+            )
+        else:
+            if provider == "custom":
+                base_url = base_url.rstrip("/")
+                if base_url.endswith("/chat/completions"):
+                    base_url = base_url[: -len("/chat/completions")]
+                if not base_url:
+                    return jsonify({
+                        "ok": False,
+                        "message": "A custom endpoint is required.",
+                    }), 400
+                _validate_fetch_url(base_url + "/chat/completions")
+            else:
+                base_url = AI_PROVIDER_ENDPOINTS[provider]
+
+            response = requests.post(
+                base_url + "/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {key}",
+                    "User-Agent": f"OpenRailsNSW/{APP_VERSION}",
+                },
+                json={
+                    "model": model,
+                    "messages": [
+                        {
+                            "role": "system",
+                            "content": (
+                                "You write short, cautious updates for a public "
+                                "rail tracking map. Reply in plain text only."
+                            ),
+                        },
+                        {"role": "user", "content": prompt},
+                    ],
+                    "temperature": 0.3,
+                    "max_tokens": 380,
+                },
+                timeout=45,
+            )
+    except ValueError as exc:
+        return jsonify({"ok": False, "message": str(exc)}), 400
+    except requests.RequestException as exc:
+        return jsonify({
+            "ok": False,
+            "message": f"Could not reach {label}: {exc}",
+        }), 502
+
+    if response.status_code != 200:
+        detail = _provider_error(response)
+        message = {
+            401: f"{label} rejected the key (401 Unauthorised).",
+            403: f"{label} refused access (403 Forbidden).",
+            404: f"{label} could not find the model '{model}' (404).",
+            429: f"{label} is rate-limiting requests (429).",
+        }.get(response.status_code, f"{label} returned HTTP {response.status_code}.")
+        if detail and response.status_code not in (401, 403, 429):
+            message += " " + detail
+        return jsonify({"ok": False, "message": message}), 502
+
+    try:
+        data = response.json()
+        if provider == "gemini":
+            text = data["candidates"][0]["content"]["parts"][0]["text"]
+        else:
+            text = data["choices"][0]["message"]["content"]
+    except (ValueError, KeyError, IndexError, TypeError):
+        text = ""
+
+    text = str(text or "").strip()
+    if not text:
+        return jsonify({
+            "ok": False,
+            "message": f"{label} returned an empty response.",
+        }), 502
+
+    return jsonify({"ok": True, "text": text[:3000], "provider": label})
 
 
 @app.get("/api/stations")

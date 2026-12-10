@@ -42,12 +42,14 @@
     </div>
   </header>
 
-  <div id="eventTicker" class="event-ticker" hidden>
-    <span class="ticker-tag"><span class="ticker-pulse"></span><span id="tickerTagText">HERITAGE</span></span>
-    <div class="ticker-viewport">
-      <div id="tickerTrack" class="ticker-track"></div>
+  <div id="tickerSlotMobile" class="ticker-slot ticker-slot-mobile">
+    <div id="eventTicker" class="event-ticker" hidden>
+      <span class="ticker-tag"><span class="ticker-pulse"></span><span id="tickerTagText">HERITAGE</span></span>
+      <div class="ticker-viewport">
+        <div id="tickerTrack" class="ticker-track"></div>
+      </div>
+      <button id="tickerHide" class="ticker-hide" type="button" title="Hide announcements" aria-label="Hide announcements">✕</button>
     </div>
-    <button id="tickerHide" class="ticker-hide" type="button" title="Hide announcements" aria-label="Hide announcements">✕</button>
   </div>
 
   <main class="workspace">
@@ -59,6 +61,60 @@
           <button id="sheetClose" class="sheet-close" type="button" aria-label="Close panel">✕</button>
         </div>
       </div>
+
+      <div id="tickerSlotDesktop" class="ticker-slot ticker-slot-desktop"></div>
+
+      <div class="sidebar-rail" id="sidebarRail" aria-hidden="true">
+        <span class="rail-mark">OR</span>
+        <span class="rail-label">OpenRailsNSW</span>
+        <button id="sidebarRestore" class="rail-restore" type="button" title="Restore sidebar" aria-label="Restore sidebar">›</button>
+      </div>
+
+      <div class="side-head" id="sideHead">
+        <strong id="sideHeadTitle">Network overview</strong>
+        <div class="side-head-actions">
+          <button id="sidebarExpand" class="side-btn" type="button" title="Expand sidebar" aria-label="Expand sidebar" aria-pressed="false">
+            <span id="sidebarExpandIcon">›</span>
+          </button>
+          <button id="sidebarMinimise" class="side-btn" type="button" title="Minimise sidebar to a rail" aria-label="Minimise sidebar to a rail">«</button>
+        </div>
+      </div>
+
+      <section id="trainPanel" class="train-panel" aria-labelledby="tpName" hidden>
+        <div class="tp-top">
+          <span id="tpBadge" class="tp-badge">—</span>
+          <div class="tp-ident">
+            <div class="tp-eyebrow">TRACKED TRAIN</div>
+            <h2 id="tpName">—</h2>
+            <div id="tpRoute" class="tp-route">—</div>
+          </div>
+          <button id="tpClose" class="tp-close" type="button" title="Stop tracking" aria-label="Stop tracking">✕</button>
+        </div>
+
+        <div class="tp-facts">
+          <div class="tp-fact"><span>Run number</span><strong id="tpRun">—</strong></div>
+          <div class="tp-fact"><span>Train type</span><strong id="tpType">—</strong></div>
+          <div class="tp-fact"><span>Company / operator</span><strong id="tpCompany">—</strong></div>
+          <div class="tp-fact"><span>Speed</span><strong id="tpSpeed">—</strong></div>
+        </div>
+
+        <button id="tpAge" class="tp-age fresh" type="button" title="Ask AI for approximate information after 5 minutes">
+          <span class="tp-age-dot" aria-hidden="true"></span>
+          <span id="tpAgeText">Last tracked —</span>
+        </button>
+
+        <div class="tp-journey">
+          <div class="tp-leg"><span>Came from</span><strong id="tpOrigin">—</strong></div>
+          <div class="tp-leg"><span>Going to</span><strong id="tpDest">—</strong></div>
+        </div>
+
+        <div id="tpAi" class="tp-ai" hidden></div>
+
+        <div class="tp-foot">
+          <span id="tpStatus" class="tp-status">Select a train on the map.</span>
+          <button id="tpStop" class="tp-stop" type="button">Stop tracking</button>
+        </div>
+      </section>
 
       <section class="intro">
         <div class="eyebrow">NETWORK OVERVIEW</div>
@@ -143,7 +199,7 @@
 
       <div class="sidebar-footer">
         <span>OpenStreetMap map data</span>
-        <span id="siteStats">OpenRailsNSW · v0.6.1-alpha</span>
+        <span id="siteStats">OpenRailsNSW · v0.7.0-alpha</span>
       </div>
     </aside>
 
